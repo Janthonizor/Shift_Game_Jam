@@ -33,6 +33,23 @@ float softEdge(float distance, float threshold) {
     );
 }
 
+float smin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+// Signed distance to a circle outline.
+float sdRing(vec2 uv, float radius, float thickness) {
+    return abs(length(uv) - radius) - thickness;
+}
+
+// Signed distance to a capsule.
+float sdCapsule(vec2 p, vec2 a, vec2 b, float radius) {
+    vec2 ab = b - a;
+    float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+    return length(p - (a + t * ab)) - radius;
+}
+
 // sdf primatives
 
 float drawLine(vec2 uv, vec2 a, vec2 b, float thickness) {
@@ -219,6 +236,7 @@ float drawPauseIcon(vec2 uv) {
 }
 
 
+
 float drawArrowIcon(vec2 uv, bool pointsRight) {
 
     if (pointsRight) {
@@ -261,6 +279,107 @@ float drawArrowIcon(vec2 uv, bool pointsRight) {
     }
 }
 
+float drawOuroborosIcon(vec2 uv) {
+
+    float smoothing = fwidth(uv.x) * 1.5;
+
+    float angle = atan(uv.y, -uv.x);
+
+    float gapCenter = -2.0;
+    float gapWidth = 0.55;
+
+    float angleDifference = atan(
+        sin(angle - gapCenter),
+        cos(angle - gapCenter)
+    );
+
+    float gapMask = smoothstep(
+        gapWidth * 0.5 - smoothing,
+        gapWidth * 0.5 + smoothing,
+        abs(angleDifference)
+    );
+
+    // Ring with tapered tail
+    float ringRadius = 0.32;
+
+    // Angular position around the ring, normalized to 0–1.
+    float ringAngle = atan(uv.y, -uv.x);
+    float tailPosition = abs(atan(
+        sin(ringAngle - gapCenter),
+        cos(ringAngle - gapCenter)
+    )) / 3.14159265;
+
+    // Angular distance from the head.
+    float headAngle = -0.3;
+
+    float headDistance = abs(atan(
+        sin(ringAngle - headAngle),
+        cos(ringAngle - headAngle)
+    ));
+
+    // Thickest at the head, tapering toward the tail.
+    float headInfluence = 1.0 - smoothstep(
+        0.0,
+        2.4,
+        headDistance
+    );
+
+    float ringThickness = mix(
+        0.025,
+        0.075,
+        headInfluence
+    );
+
+    float ringDistance = abs(length(uv) - ringRadius)
+                    - ringThickness;
+
+    float ring = softEdge(
+        ringDistance,
+        smoothing
+    ) * gapMask;
+
+
+    // Head
+    float top_triangle = drawFilledTriangle(
+        uv,
+        vec2(-0.35, -0.15),
+        vec2(0.05, -0.47),
+        vec2(0.27, -0.35)
+    );
+
+    float bottom_triangle = drawFilledTriangle(
+        uv,
+        vec2(-0.19, -0.29),
+        vec2(0.06, -0.4),
+        vec2(0.15, -0.1)
+    );
+
+    float head = max(top_triangle, bottom_triangle);
+
+    return max(ring, head);
+}
+
+float drawShiftIcon(vec2 uv) {
+
+    uv.y += 0.05;
+    uv *= 0.75;
+
+    float shaft = drawLine(
+        uv,
+        vec2(0.0, 0.16),
+        vec2(0.0, -0.08),
+        0.065
+    );
+
+    float head = drawFilledTriangle(
+        uv,
+        vec2(0.0, -0.30),
+        vec2(-0.18, -0.07),
+        vec2(0.18, -0.07)
+    );
+
+    return max(shaft, head);
+}
 
 // icon decoding
 
@@ -292,6 +411,12 @@ float drawIcon(vec2 uv, int iconType) {
 
     if (iconType == 7) {
         return drawArrowIcon(uv, true);
+    }
+    if (iconType == 8) {
+        return drawOuroborosIcon(uv);
+    } 
+    if (iconType == 9) {
+        return drawShiftIcon(uv);
     }
 
     return 0.0;

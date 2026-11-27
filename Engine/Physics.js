@@ -1,10 +1,25 @@
-
+import { BoundsBehavior } from "../Levels/Bounds/BoundsBehavior.js";
 export class Physics {
 
-    constructor() {
+    constructor(boundCollision, boundTraversal) {
 
+        this.boundCollision = boundCollision;
+        this.boundTraversal = boundTraversal;
         this.orb_capture_distance = null;
         this.engagedOrb = null;
+        this.orbitDirection = 0;
+
+        // Reusable calculation results.
+        this.orbForceResult = {
+            fx: 0,
+            fy: 0
+        };
+
+        // Reusable traversal position.
+        this.traversalPreviousPosition = {
+            x: 0,
+            y: 0
+        };
 
         this.springCaptureMultiplier = 0.2;
         this.springStiffness = 8000;
@@ -13,14 +28,15 @@ export class Physics {
 
         this.checkpointDistance = Infinity;
 
-        this.checkpointing = false;
+        this.checkpointActive = false;
         this.checkpointComplete = false;
+        this.checkpointEnterSignal = false;
 
         // Initial spring rest length = 10% of checkpoint radius
         this.checkpointSpringStart = 0.1;
 
         // How quickly the spring contracts toward zero
-        this.checkpointContractionRate = 2.0;
+        this.checkpointContractionRate = 5.0;
 
         // Spring and damping
         this.checkpointSpringStiffness = 20000;
@@ -35,65 +51,60 @@ export class Physics {
     }
 
 
-    calculateOrbForce(player, orb, dt) {
+    calculateOrbForce(player, orb) {
 
         const dx = orb.x - player.x;
         const dy = orb.y - player.y;
 
         const distance = Math.hypot(dx, dy);
 
+        const result = this.orbForceResult;
+
         if (distance === 0) {
-            return { fx: 0, fy: 0 };
+            result.fx = 0;
+            result.fy = 0;
+            return result;
         }
 
         const dirX = dx / distance;
         const dirY = dy / distance;
 
-        const tangentX = -dirY;
-        const tangentY = dirX;
-
-        const stretch = distance - this.orb_capture_distance;
-
         const radialVelocity =
             player.vx * dirX + player.vy * dirY;
 
-        const spring = this.springStiffness * stretch;
-        const damper = this.springDamping * radialVelocity;
-
-        const radialForce = spring - damper;
-
-        const tangentialVelocity =
-            player.vx * tangentX + player.vy * tangentY;
-
-        const angularVelocity = tangentialVelocity / distance;
-
-        const momentOfInertia = player.mass * distance ** 2;
-
-        const torque =
-            Math.sign(angularVelocity) * this.orbTorque;
-
-        const angularAcceleration = torque / momentOfInertia;
-
-        const newAngularVelocity =
-            angularVelocity + angularAcceleration * dt;
-
-        const tangentialAcceleration =
-            (newAngularVelocity - angularVelocity) * distance / dt;
+        const radialForce =
+            this.springStiffness * (distance - this.orb_capture_distance) -
+            this.springDamping * radialVelocity;
 
         const tangentialForce =
-            tangentialAcceleration * player.mass;
+            Math.sign(player.vy * dirX - player.vx * dirY) *
+            this.orbTorque / distance;
 
-        return {
-            fx: dirX * radialForce + tangentX * tangentialForce,
-            fy: dirY * radialForce + tangentY * tangentialForce
-        };
+        const powerMultiplier = [
+            1.0,
+            1.0,
+            0.6,
+            0.2
+        ][Math.min(orb.interactionCount, 3)];
+
+        result.fx = (
+            dirX * radialForce - dirY * tangentialForce
+        ) * powerMultiplier;
+
+        result.fy = (
+            dirY * radialForce + dirX * tangentialForce
+        ) * powerMultiplier;
+
+        return result;
     }
 
 
     captureOrb(player, orbs) {
 
-        if (this.checkpointing) return;
+        if (this.checkpointActive) return;
+
         if (this.engagedOrb !== null) return;
+
         if (orbs.length === 0) return;
 
         let closestOrb = null;
@@ -114,8 +125,11 @@ export class Physics {
         this.engagedOrb = closestOrb;
         this.engagedOrb.engagedOnce = true;
 
+
         player.engaged = true;
+        this.engagedOrb.interactionCount ++;
         player.engagedOrb = this.engagedOrb;
+        
 
         this.orb_capture_distance =
             Math.sqrt(closestDistanceSquared) *
@@ -136,7 +150,7 @@ export class Physics {
 
     beginCheckpoint(player, checkpointPosition, checkpointRadius, checkpointUnlocked) {
 
-        if (this.checkpointing) return;
+        if (this.checkpointActive) return;
         if (!checkpointPosition) return;
         if (!checkpointUnlocked) return;
 
@@ -153,7 +167,9 @@ export class Physics {
         // Activate when the player's edge enters the radius
         if (this.checkpointDistance <= checkpointRadius) {
 
-            this.checkpointing = true;
+            this.checkpointActive = true;
+            this.checkpointEnterSignal = true;
+
 
             // Initialize contracting spring
             this.checkpointSpringLength =
@@ -178,8 +194,11 @@ export class Physics {
             const dirY = dy / distance;
 
             // Contract the spring rest length toward zero
-            this.checkpointSpringLength *= Math.exp(
-                -this.checkpointContractionRate * dt
+            // Linear spring contraction.
+            this.checkpointSpringLength = Math.max(
+                0,
+                this.checkpointSpringLength -
+                    this.checkpointContractionRate * dt
             );
 
             // Spring extension
@@ -228,9 +247,6 @@ export class Physics {
             player.ax = forceX / player.mass;
             player.ay = forceY / player.mass;
 
-            player.ax = forceX / player.mass;
-            player.ay = forceY / player.mass;
-
         } else {
 
             player.ax = 0;
@@ -270,21 +286,36 @@ export class Physics {
         );
     }
 
+    applySpeedLimit(player, dt) {
+
+        const speed = Math.hypot(player.vx, player.vy);
+
+        if (speed <= player.maxSpeed) return;
+
+        // Excess speed above the desired maximum.
+        const excessSpeed = speed - player.maxSpeed;
+
+        // Smoothly reduce excess speed.
+        const deceleration = excessSpeed * 5.0;
+
+        const newSpeed = Math.max(
+            player.maxSpeed,
+            speed - deceleration * dt
+        );
+
+        const scale = newSpeed / speed;
+
+        player.vx *= scale;
+        player.vy *= scale;
+    }
+
 
     updatePlayer(player, input, orbs, dt) {
 
-        // Checkpoint capture takes complete control of movement
-        if (this.checkpointing) {
+        // Checkpoint capture takes complete control of movement.
+        if (this.checkpointActive) {
             return;
         }
-
-        let inputX = 0;
-        let inputY = 0;
-
-        if (input.a) inputX -= 1;
-        if (input.d) inputX += 1;
-        if (input.w) inputY += 1;
-        if (input.s) inputY -= 1;
 
         if (input.shift && this.engagedOrb == null) {
             this.captureOrb(player, orbs);
@@ -294,132 +325,146 @@ export class Physics {
             this.disengageOrb(player);
         }
 
-        const direction = player.direction ?? 0;
-
-        const cos = Math.cos(direction);
-        const sin = Math.sin(direction);
-
-        const rotatedInputX =
-            inputY * cos - inputX * sin * 5;
-
-        const rotatedInputY =
-            inputY * sin + inputX * cos * 5;
-
-        inputX = rotatedInputX;
-        inputY = rotatedInputY;
-
-        let orbForceX = 0;
-        let orbForceY = 0;
-
-        if (this.engagedOrb) {
-
-            const orbForce = this.calculateOrbForce(
-                player,
-                this.engagedOrb,
-                dt
-            );
-
-            orbForceX = orbForce.fx;
-            orbForceY = orbForce.fy;
-        }
-
-        const forceX = inputX * player.moveForce;
-        const forceY = inputY * player.moveForce;
-
         const dragX = -player.vx * player.drag;
         const dragY = -player.vy * player.drag;
 
-        player.ax = (
-            forceX + dragX + orbForceX
-        ) / player.mass;
+        player.ax = dragX / player.mass;
+        player.ay = dragY / player.mass;
 
-        player.ay = (
-            forceY + dragY + orbForceY
-        ) / player.mass;
+        if (this.engagedOrb !== null) {
+
+            const force = this.calculateOrbForce(
+                player,
+                this.engagedOrb
+            );
+
+            player.ax += force.fx / player.mass;
+            player.ay += force.fy / player.mass;
+        }
 
         player.vx += player.ax * dt;
         player.vy += player.ay * dt;
 
-        // Clamp maximum speed
-        const speed = Math.hypot(player.vx, player.vy);
-
-        if (speed > player.maxSpeed) {
-
-            const scale = player.maxSpeed / speed;
-
-            player.vx *= scale;
-            player.vy *= scale;
-        }
+        // Clamp maximum speed.
+        this.applySpeedLimit(player, dt);
 
         player.speed = Math.hypot(player.vx, player.vy);
 
-        player.rippleDistance += player.speed / 20 * dt;
-
+        player.rippleDistance += player.speed * dt / 20;
         player.direction = Math.atan2(player.vy, player.vx);
 
         player.x += player.vx * dt;
         player.y += player.vy * dt;
     }
+    
 
+    checkCheckpointCompletion(player, checkpointPosition) {
 
-    constrainPlayer(player, bounds) {
+        const dx = checkpointPosition[0] - player.x;
+        const dy = checkpointPosition[1] - player.y;
 
-        const radius = player.radius;
+        const distance = Math.hypot(dx, dy);
+        const speed = Math.hypot(player.vx, player.vy);
 
-        const minX = bounds.x - bounds.width / 2 + radius;
-        const maxX = bounds.x + bounds.width / 2 - radius;
-
-        const minY = bounds.y - bounds.height / 2 + radius;
-        const maxY = bounds.y + bounds.height / 2 - radius;
-
-        if (player.x < minX) {
-            player.x = minX;
-            player.vx = Math.abs(player.vx) * player.bounciness;
+        if (
+            distance <= this.checkpointCompleteDistance &&
+            speed <= this.checkpointCompleteSpeed
+        ) {
+            this.checkpointComplete = true;
+            return true;
         }
 
-        if (player.x > maxX) {
-            player.x = maxX;
-            player.vx = -Math.abs(player.vx) * player.bounciness;
-        }
+        return false;
+    }
 
-        if (player.y < minY) {
-            player.y = minY;
-            player.vy = Math.abs(player.vy) * player.bounciness;
-        }
+    updateFreeMovement(player, input, orbs, dt) {
 
-        if (player.y > maxY) {
-            player.y = maxY;
-            player.vy = -Math.abs(player.vy) * player.bounciness;
+        this.updatePlayer(player, input, orbs, dt);
+
+        const collision = this.boundCollision.resolve(player);
+
+        if (!collision) return;
+
+        switch (collision.boundsObject.behavior) {
+
+            case BoundsBehavior.CAPTURE:
+
+                this.disengageOrb(player);
+
+                this.boundTraversal.attach(
+                    player,
+                    collision.boundsObject
+                );
+
+                break;
+
+            case BoundsBehavior.REFLECT:
+
+                this.boundCollision.reflect(
+                    player,
+                    collision.normal
+                );
+
+                break;
+
+            default:
+
+                console.warn(
+                    "UNKNOWN BOUND BEHAVIOR:",
+                    collision.boundsObject.behavior
+                );
+
+                break;
         }
     }
 
+    updateBoundTraversal(player, input, dt) {   
+
+        // Shift releases any active traversal.
+        if (input.shift) { 
+            this.boundTraversal.release(player);
+            return;
+        }
+
+        const previousPosition = this.traversalPreviousPosition;
+
+        previousPosition.x = player.x;
+        previousPosition.y = player.y;
+
+        this.boundTraversal.update(player, dt);
+
+        // Check for transitions into other bounds.
+        this.boundCollision.handleTraversalCollision(
+            player,
+            this.boundTraversal,
+            previousPosition
+        );
+    }
 
     resetCheckpoint() {
 
-        this.checkpointing = false;
+        this.checkpointActive = false;
         this.checkpointComplete = false;
 
         this.checkpointDistance = Infinity;
         this.checkpointSpringLength = 0;
     }
 
-
     update(
         player,
         input,
-        bounds,
         orbs,
         dt,
         checkpointPosition,
         checkpointRadius,
         checkpointUnlocked
     ) {
+        this.checkpointEnterSignal = false;
 
         if (this.checkpointComplete) {
             return true;
         }
 
-        // Detect checkpoint entry before normal movement
         this.beginCheckpoint(
             player,
             checkpointPosition,
@@ -427,59 +472,29 @@ export class Physics {
             checkpointUnlocked
         );
 
-        // Normal movement or checkpoint homing
-        if (this.checkpointing) {
-
+        // CHECKPOINT HAS PRIORITY OVER EVERYTHING.
+        if (this.checkpointActive) {
             this.updateCheckpointHoming(
                 player,
                 checkpointPosition,
                 dt
             );
 
-        } else {
-
-            this.updatePlayer(
+            return this.checkCheckpointCompletion(
                 player,
-                input,
-                orbs,
-                dt
+                checkpointPosition
             );
         }
 
-        this.constrainPlayer(player, bounds);
-
-        if (!this.checkpointing) {
-            return false;
-        }
-
-        // Center-to-center completion check
-        const dx = checkpointPosition[0] - player.x;
-        const dy = checkpointPosition[1] - player.y;
-
-        const distance = Math.hypot(dx, dy);
-        const speed = Math.hypot(player.vx, player.vy);
-
-        this.checkpointDistance = distance;
-
-        if (
-            distance <= this.checkpointCompleteDistance &&
-            speed <= this.checkpointCompleteSpeed
-        ) {
-
-            player.x = checkpointPosition[0];
-            player.y = checkpointPosition[1];
-
-            player.vx = 0;
-            player.vy = 0;
-            player.ax = 0;
-            player.ay = 0;
-            player.speed = 0;
-
-            this.checkpointComplete = true;
-
-            return true;
+        // BOUND TRAVERSAL OR NORMAL MOVEMENT.
+        if (this.boundTraversal.active) {
+            this.updateBoundTraversal(player, input, dt);
+        } else {
+            this.updateFreeMovement(player, input, orbs, dt);
         }
 
         return false;
     }
+
+    
 }

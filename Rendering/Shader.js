@@ -133,3 +133,38 @@ export function uploadUniforms(gl, program, values) {
 
     }
 }
+
+export function createShaderVAO(gl, shader, vertexBuffer) {
+
+    const vao = gl.createVertexArray();
+
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+
+    const position = shader.attributes.a_position;
+    const texCoord = shader.attributes.a_texCoord;
+
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(
+        position,
+        2,
+        gl.FLOAT,
+        false,
+        16,
+        0
+    );
+
+    gl.enableVertexAttribArray(texCoord);
+    gl.vertexAttribPointer(
+        texCoord,
+        2,
+        gl.FLOAT,
+        false,
+        16,
+        8
+    );
+
+    gl.bindVertexArray(null);
+
+    shader.vao = vao;
+}

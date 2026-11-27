@@ -1,7 +1,7 @@
-export function calculateTangentPoints(player, camera) {
+export function calculateTangentPoints(player) {
 
-    const dx = camera.x - player.x;
-    const dy = camera.y - player.y;
+    const dx = player.cameraTail.x - player.x;
+    const dy = player.cameraTail.y - player.y;
 
     const distance = Math.hypot(dx, dy);
 
@@ -41,19 +41,39 @@ export function calculateTangentPoints(player, camera) {
 }
 
 
-export function createQuadVertices(left, top, right, bottom) {
+export function createQuadVertices(bounds, oldVertices) {
 
-    return new Float32Array([
+    oldVertices[0]  = bounds.left;
+    oldVertices[1]  = bounds.top;
+    oldVertices[2]  = 0;
+    oldVertices[3]  = 1;
 
-        left,  top,       0, 1,
-        right, top,       1, 1,
-        left,  bottom,    0, 0,
+    oldVertices[4]  = bounds.right;
+    oldVertices[5]  = bounds.top;
+    oldVertices[6]  = 1; 
+    oldVertices[7]  = 1;
 
-        left,  bottom,    0, 0,
-        right, top,       1, 1,
-        right, bottom,    1, 0
+    oldVertices[8]  = bounds.left;
+    oldVertices[9]  = bounds.bottom;
+    oldVertices[10] = 0;
+    oldVertices[11] = 0;
 
-    ]);
+    oldVertices[12] = bounds.left;
+    oldVertices[13] = bounds.bottom;
+    oldVertices[14] = 0;
+    oldVertices[15] = 0;
+
+    oldVertices[16] = bounds.right;
+    oldVertices[17] = bounds.top;
+    oldVertices[18] = 1;
+    oldVertices[19] = 1;
+
+    oldVertices[20] = bounds.right;
+    oldVertices[21] = bounds.bottom;
+    oldVertices[22] = 1;
+    oldVertices[23] = 0;
+
+    return oldVertices;
 }
 
 

@@ -1,33 +1,33 @@
+import { BoundsObject } from "./Bounds/BoundsObject.js";
+import { BoundsBehavior } from "./Bounds/BoundsBehavior.js";
+
 export class LevelManager {
 
     constructor(levels) {
+
         this.levels = levels;
         this.currentLevelId = null;
 
-        // First level is unlocked by default.
         this.unlockedLevelIds = new Set(
-            levels.length > 0 ? [levels[0].id] : []
+            levels.length > 0 ? [0] : []
         );
+
         this.completedLevelIds = new Set();
     }
-
 
     createLevel(id) {
 
         const level = this.getLevel(id);
 
-        if (!level || !this.isUnlocked(id)) {
-            return null;
-        }
+        if (!level) return null;
 
         return {
-            id: level.id,
+            id,
             name: level.name,
 
-            background: {
-                ...level.background,
-                texture: null
-            },
+            bounds: (level.bounds ?? []).map(config =>
+                new BoundsObject(config)
+            ),
 
             start: {
                 position: { ...level.start.position },
@@ -36,20 +36,26 @@ export class LevelManager {
 
             orbs: level.orbs.map(orb => ({
                 ...orb,
-                inRange: false,
-                alignment: 0,
+                interactionCount: 0,
+                engaged: false,
                 spinAngle: 0,
-                engagedOnce: false
+                inRange: false,
+                alignment: 0
             })),
 
             checkpoint_position: [...level.checkpoint_position],
-            checkpoint_radius: level.checkpoint_radius
+            checkpoint_radius: level.checkpoint_radius,
+            starTime: level.starTime
         };
     }
 
-
     getLevel(id) {
-        return this.levels.find(level => level.id === id) ?? null;
+
+        if (!Number.isInteger(id) || id < 0) {
+            return null;
+        }
+
+        return this.levels[id] ?? null;
     }
 
     isUnlocked(id) {
@@ -96,18 +102,45 @@ export class LevelManager {
 
     getNextLevelId() {
 
-        const index = this.levels.findIndex(
-            level => level.id === this.currentLevelId
-        );
+        if (this.currentLevelId === null) {
+            return null;
+        }
 
-        if (index === -1) return null;
+        const nextIndex = this.currentLevelId + 1;
 
-        return this.levels[index + 1]?.id ?? null;
+        return this.getLevel(nextIndex) ? nextIndex : null;
     }
 
     areAllOrbsEngaged(level) {
         return level.orbs.every(orb => orb.engagedOnce);
     }
 
-}
+    restoreProgress(unlockedLevels = [], completedLevels = []) {
 
+        this.unlockedLevelIds = new Set(
+            this.levels.length > 0 ? [0] : []
+        );
+
+        this.completedLevelIds = new Set();
+
+        for (const id of unlockedLevels) {
+            this.unlockLevel(id);
+        }
+
+        for (const id of completedLevels) {
+
+            if (this.getLevel(id)) {
+                this.completedLevelIds.add(id);
+            }
+        }
+
+        for (const id of this.completedLevelIds) {
+
+            const nextLevel = this.getLevel(id + 1);
+
+            if (nextLevel) {
+                this.unlockLevel(id + 1);
+            }
+        }
+    }
+}

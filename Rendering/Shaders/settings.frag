@@ -1,0 +1,699 @@
+#version 300 es
+
+precision highp float;
+
+uniform vec2 u_resolution;
+
+uniform vec2 u_cameraPosition;
+uniform float u_zoom;
+uniform float u_compression;
+uniform float u_viewRadius;
+
+uniform int u_sliderCount;
+
+uniform vec2 u_sliderPositions[8];
+uniform float u_sliderValues[8];
+uniform float u_sliderLengths[8];
+uniform float u_sliderThickness;
+
+uniform int u_selectedSetting;
+uniform float u_iconOpacity;
+
+uniform int u_hoveredSlider;
+uniform int u_activeSlider;
+
+uniform int u_toggleCount;
+uniform vec2 u_togglePositions[8];
+uniform float u_toggleValues[8];
+uniform float u_toggleSizes[8];
+
+out vec4 fragColor;
+
+
+// ========================================================
+// ICON DISTANCE FUNCTIONS
+// ========================================================
+
+float smin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+float sdCircle(vec2 p, float radius) {
+    return length(p) - radius;
+}
+
+float sdSegment(vec2 p, vec2 a, vec2 b, float radius) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+
+    float h = clamp(
+        dot(pa, ba) / dot(ba, ba),
+        0.0,
+        1.0
+    );
+
+    return length(pa - ba * h) - radius;
+}
+
+float sdBox(vec2 p, vec2 halfSize) {
+    vec2 d = abs(p) - halfSize;
+
+    return length(max(d, 0.0))
+         + min(max(d.x, d.y), 0.0);
+}
+
+float sdRoundedBox(vec2 p, vec2 halfSize, float radius) {
+    vec2 q = abs(p) - halfSize + radius;
+
+    return length(max(q, 0.0))
+         + min(max(q.x, q.y), 0.0) - radius;
+}
+
+float sdEllipse(vec2 p, vec2 radius) {
+    float k0 = length(p / radius);
+    float k1 = length(p / (radius * radius));
+
+    return k0 * (k0 - 1.0) / max(k1, 0.0001);
+}
+
+
+// ========================================================
+// ICONS
+// ========================================================
+
+// Speaker / master volume
+
+float sdSpeaker(vec2 p) {
+    float smoothing = 0.06;
+    float body = sdBox(
+        p - vec2(-0.25, 0.0),
+        vec2(0.12, 0.22)
+    );
+
+    float cone = sdSegment(
+        p,
+        vec2(-0.12, -0.22),
+        vec2(0.20, -0.42),
+        0.055
+    );
+
+    float cone2 = sdSegment(
+        p,
+        vec2(-0.12, 0.22),
+        vec2(0.20, 0.42),
+        0.055
+    );
+
+    float front = sdSegment(
+        p,
+        vec2(0.25, -0.42),
+        vec2(0.25, 0.42),
+        0.055
+    );
+
+    return smin(
+        body,
+        smin(cone, smin(cone2, front, smoothing), smoothing),
+        smoothing
+    );
+}
+
+// music note / music volume
+
+float sdMusicNote(vec2 p) {
+    float smoothing = 0.09;
+    // --------------------------------
+    // First note head
+    // --------------------------------
+
+    vec2 head1 = p - vec2(-0.28, 0.25);
+
+    float angle = -0.35;
+
+    head1 = vec2(
+        cos(angle) * head1.x - sin(angle) * head1.y,
+        sin(angle) * head1.x + cos(angle) * head1.y
+    );
+
+    float noteHead1 = sdEllipse(
+        head1,
+        vec2(0.18, 0.11)
+    );
+
+    // --------------------------------
+    // Second note head
+    // --------------------------------
+
+    vec2 head2 = p - vec2(0.28, 0.25);
+
+    head2 = vec2(
+        cos(angle) * head2.x - sin(angle) * head2.y,
+        sin(angle) * head2.x + cos(angle) * head2.y
+    );
+
+    float noteHead2 = sdEllipse(
+        head2,
+        vec2(0.18, 0.11)
+    );
+
+    // --------------------------------
+    // Stems
+    // --------------------------------
+
+    float stem1 = sdSegment(
+        p,
+        vec2(-0.12, 0.20),
+        vec2(-0.12, -0.40),
+        0.045
+    );
+
+    float stem2 = sdSegment(
+        p,
+        vec2(0.44, 0.20),
+        vec2(0.44, -0.40),
+        0.045
+    );
+
+    // --------------------------------
+    // Connecting beam
+    // --------------------------------
+
+    float beam = sdSegment(
+        p,
+        vec2(-0.12, -0.40),
+        vec2(0.44, -0.40),
+        0.065
+    );
+
+    return smin(
+        smin(noteHead1, noteHead2, smoothing),
+        smin(stem1, smin(stem2, beam, smoothing), smoothing),
+        smoothing
+    );
+}
+
+//SFX volume
+
+float sdSoundWaves(vec2 p) {
+
+    float point = sdCircle(p, 0.08);
+
+    float wave1 = abs(
+        length(p - vec2(-0.05, 0.0)) - 0.42
+    ) - 0.045;
+
+    float wave2 = abs(
+        length(p - vec2(-0.05, 0.0)) - 0.62
+    ) - 0.045;
+
+    wave1 = max(wave1, -p.x + 0.05);
+    wave2 = max(wave2, -p.x + 0.05);
+
+    return min(point, min(wave1, wave2));
+}
+
+
+
+
+
+// ========================================================
+// VISUAL SETTINGS
+// ========================================================
+
+const float EDGE_SOFTNESS = 6.0;
+const float OUTLINE_THICKNESS = 3.0;
+
+
+// ========================================================
+// CAMERA PROJECTION
+// ========================================================
+
+vec2 projectWorld(vec2 worldPosition) {
+
+    vec2 screenCenter = u_resolution * 0.5;
+
+    vec2 delta = worldPosition - u_cameraPosition;
+
+    float distanceFromCamera = length(delta);
+
+    if (distanceFromCamera < 0.0001) {
+        return screenCenter;
+    }
+
+    float scaledDistance = distanceFromCamera * u_zoom;
+
+    float screenRadius =
+        u_viewRadius *
+        scaledDistance /
+        (scaledDistance + u_compression);
+
+    float scale = screenRadius / distanceFromCamera;
+
+    return screenCenter + delta * scale;
+}
+
+float getRadialScale(vec2 worldPosition) {
+
+    float distanceFromCamera = length(
+        worldPosition - u_cameraPosition
+    );
+
+    float scaledDistance = distanceFromCamera * u_zoom;
+
+    float denominator =
+        scaledDistance + u_compression;
+
+    return
+        u_viewRadius *
+        u_zoom *
+        u_compression /
+        (denominator * denominator);
+}
+
+
+// ========================================================
+// SOFT EDGE
+// ========================================================
+
+float softEdge(float distance, float softness) {
+
+    return 1.0 - smoothstep(
+        -softness,
+        softness,
+        distance
+    );
+}
+
+
+// ========================================================
+// SHAPES
+// ========================================================
+
+float drawRoundedBox(
+    vec2 p,
+    vec2 center,
+    vec2 halfSize,
+    float cornerRadius,
+    float softness
+) {
+
+    float distance = sdRoundedBox(
+        p - center,
+        halfSize,
+        cornerRadius
+    );
+
+    return softEdge(distance, softness);
+}
+
+
+float drawRoundedBoxOutline(
+    vec2 p,
+    vec2 center,
+    vec2 halfSize,
+    float cornerRadius,
+    float thickness,
+    float softness
+) {
+
+    float distance = sdRoundedBox(
+        p - center,
+        halfSize,
+        cornerRadius
+    );
+
+    float outer = softEdge(distance, softness);
+
+    float inner = softEdge(
+        distance + thickness,
+        softness
+    );
+
+    return clamp(outer - inner, 0.0, 1.0);
+}
+
+
+float sdMobilePhone(vec2 p) {
+    float body = sdRoundedBox(
+        p,
+        vec2(0.27, 0.45),
+        0.07
+    );
+
+    float screen = sdRoundedBox(
+        p,
+        vec2(0.20, 0.32),
+        0.025
+    );
+
+    float button = sdCircle(
+        p - vec2(0.0, 0.38),
+        0.025
+    );
+
+    return max(body, -screen);
+}
+
+float drawCircle(
+    vec2 p,
+    vec2 center,
+    float radius,
+    float softness
+) {
+
+    float distance = length(p - center) - radius;
+
+    return softEdge(distance, softness);
+}
+
+float sdZoom(vec2 p) {
+    vec2 offset = vec2(0.12, -0.18);
+
+    float ring = abs(length(-(p-offset)) - 0.28) - 0.065;
+    
+
+    float handle = sdSegment(
+        -(p-offset),
+        vec2(0.20, -0.20),
+        vec2(0.48, -0.48),
+        0.065
+    );
+
+    return min(ring, handle);
+}
+
+
+
+// ========================================================
+// SETTING ICON
+// ========================================================
+
+float drawSettingIcon(vec2 p, int setting) {
+
+    if (setting == 0) return sdSpeaker(p);
+    if (setting == 1) return sdMusicNote(p);
+    if (setting == 2) return sdSoundWaves(p);
+    if (setting == 3) return sdZoom(p);
+    return sdMobilePhone(p);
+}
+
+float drawToggleTrack(vec2 p, vec2 center, vec2 halfSize) {
+    float distance = sdRoundedBox(
+        p - center,
+        halfSize,
+        halfSize.y
+    );
+
+    return softEdge(distance, EDGE_SOFTNESS);
+}
+
+float drawToggleKnob(
+    vec2 p,
+    vec2 center,
+    float radius
+) {
+    return drawCircle(
+        p,
+        center,
+        radius,
+        EDGE_SOFTNESS
+    );
+}
+
+
+
+
+// ========================================================
+// MAIN
+// ========================================================
+
+void main() {
+
+    vec2 screenPosition = vec2(
+        gl_FragCoord.x,
+        u_resolution.y - gl_FragCoord.y
+    );
+
+    vec2 screenCenter = u_resolution * 0.5;
+
+    float distanceFromCenter = length(
+        screenPosition - screenCenter
+    );
+
+    // ====================================================
+    // BACKGROUND BOUNDARY
+    // ====================================================
+
+    float boundaryDistance =
+        distanceFromCenter - u_viewRadius;
+
+    float boundary = softEdge(
+        boundaryDistance,
+        EDGE_SOFTNESS
+    );
+
+    vec3 color = vec3(0.10) * boundary;
+
+    // ====================================================
+    // SLIDERS
+    // ====================================================
+
+    // Draw every slider outline.
+    for (int i = 0; i < u_sliderCount; i++) {
+
+        vec2 worldPosition = u_sliderPositions[i];
+
+        float halfLength = u_sliderLengths[i] * 0.5;
+        float halfWidth = u_sliderThickness * 0.5;
+
+        float radialScale = getRadialScale(worldPosition);
+
+        // Project slider center and endpoints.
+        vec2 center = projectWorld(worldPosition);
+
+        vec2 top = projectWorld(
+            worldPosition + vec2(0.0, -halfLength)
+        );
+
+        vec2 bottom = projectWorld(
+            worldPosition + vec2(0.0, halfLength)
+        );
+
+        // Calculate projected dimensions.
+        float screenLength = length(bottom - top);
+        float screenWidth = u_sliderThickness * radialScale;
+
+        vec2 halfSize = vec2(
+            screenWidth * 0.5,
+            screenLength * 0.5
+        );
+
+        // Slider outline.
+        float outline = drawRoundedBoxOutline(
+            screenPosition,
+            center,
+            halfSize,
+            min(halfSize.x, halfSize.y),
+            OUTLINE_THICKNESS,
+            EDGE_SOFTNESS
+        );
+
+        color = mix(color, vec3(0.85), outline);
+
+
+        // ------------------------------------------------
+        // SELECTED SLIDER HANDLE
+        // ------------------------------------------------
+
+        if (i == u_selectedSetting) {
+
+            float value = clamp(u_sliderValues[i], 0.0, 1.0);
+
+            float handleRadius = screenWidth * 0.55;
+
+            // Handle travel direction.
+            vec2 direction = normalize(bottom - top);
+
+            // Inset endpoints to keep the handle inside the slider.
+            vec2 handleTop = top + direction * handleRadius;
+            vec2 handleBottom = bottom - direction * handleRadius;
+
+            vec2 handlePosition = mix(
+                handleBottom,
+                handleTop,
+                value
+            );
+
+            float handleDistance = length(
+                screenPosition - handlePosition
+            );
+
+            // Outer glow.
+            float glow = 1.0 - smoothstep(
+                handleRadius,
+                handleRadius + screenWidth * 0.2,
+                handleDistance
+            );
+
+            // Handle boundary.
+            float handle = softEdge(
+                handleDistance - handleRadius,
+                3.0
+            );
+
+            // Radial handle gradient.
+            float gradient = clamp(
+                handleDistance / handleRadius,
+                0.0,
+                1.0
+            );
+
+            vec3 handleColor = mix(
+                vec3(0.85),
+                vec3(0.30),
+                gradient
+            );
+
+            color = mix(
+                color,
+                vec3(0.45),
+                glow * 0.35
+            );
+
+            color = mix(
+                color,
+                handleColor,
+                handle
+            );
+        }
+    }
+
+
+    // ====================================================
+    // TOGGLES
+    // ====================================================
+
+    // Draw every toggle track and outline.
+    // Only the selected toggle gets a knob.
+
+    for (int i = 0; i < u_toggleCount; i++) {
+
+        vec2 worldPosition = u_togglePositions[i];
+
+        float value = clamp(u_toggleValues[i], 0.0, 1.0);
+
+        float size = u_toggleSizes[i];
+        float scale = getRadialScale(worldPosition);
+
+        vec2 center = projectWorld(worldPosition);
+
+        vec2 halfSize = size * scale * vec2(0.75, 0.35);
+        float knobRadius = size * scale * 0.25;
+
+        // Toggle track.
+        float track = drawToggleTrack(
+            screenPosition,
+            center,
+            halfSize
+        );
+
+        // Toggle outline.
+        float outline = drawRoundedBoxOutline(
+            screenPosition,
+            center,
+            halfSize,
+            halfSize.y,
+            OUTLINE_THICKNESS,
+            EDGE_SOFTNESS
+        );
+
+        color = mix(color, vec3(0.30), track);
+        color = mix(color, vec3(0.85), outline);
+
+
+        // ------------------------------------------------
+        // SELECTED TOGGLE KNOB
+        // ------------------------------------------------
+
+        if (u_selectedSetting == u_sliderCount + i) {
+
+            float travel = halfSize.x - knobRadius;
+
+            vec2 knobPosition = center + vec2(
+                mix(-travel, travel, value),
+                0.0
+            );
+
+            float knob = drawToggleKnob(
+                screenPosition,
+                knobPosition,
+                knobRadius
+            );
+
+            color = mix(color, vec3(0.90), knob);
+        }
+    }
+
+
+    // ====================================================
+    // SELECTED SETTING ICON
+    // ====================================================
+
+    if (u_sliderCount + u_toggleCount > 0) {
+
+        // Fixed screen-space position.
+        float iconRadius = u_viewRadius * 0.14;
+
+        vec2 iconCenter = screenCenter + vec2(
+            0.0,
+            -u_viewRadius * 0.50
+        );
+
+        // Normalize icon coordinates.
+        vec2 iconPosition =
+            (screenPosition - iconCenter) / iconRadius;
+
+        // Circle background.
+        float circleDistance = length(iconPosition) - 1.0;
+
+        float circle = softEdge(
+            circleDistance,
+            20.0 / iconRadius
+        );
+
+        // Selected setting icon.
+        float iconDistance = drawSettingIcon(
+            iconPosition,
+            u_selectedSetting
+        );
+
+        float icon = 1.0 - smoothstep(
+            0.0,
+            max(fwidth(iconDistance), 0.002),
+            iconDistance
+        );
+
+        float opacity = u_iconOpacity;
+
+        color = mix(
+            color,
+            vec3(0.35),
+            circle * opacity
+        );
+
+        color = mix(
+            color,
+            vec3(0.5),
+            icon * opacity
+        );
+    }
+
+
+    // ====================================================
+    // FINAL COLOR
+    // ====================================================
+
+    fragColor = vec4(color, 1.0);   
+
+}

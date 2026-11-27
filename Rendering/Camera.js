@@ -164,6 +164,25 @@ export class Camera {
         };
 
     }
+
+    //interaction with settings sliders
+    
+    getNormalizedZoom() {
+
+        return Math.log(this.zoom / this.minZoom) /
+            Math.log(this.maxZoom / this.minZoom);
+
+    }
+
+
+    setNormalizedZoom(value) {
+
+        const normalized = Math.max(0, Math.min(1, value));
+
+        this.zoom = this.minZoom *
+            Math.pow(this.maxZoom / this.minZoom, normalized);
+
+    }
     
 
 

@@ -47,6 +47,13 @@ export const ButtonLayouts = {
         bottomRight: {
             icon: "pause",
             action: "pause"
+        },
+
+        mobile: {
+            bottomRight: {
+                icon: "shift",
+                action: "shift"
+            }
         }
 
     },
@@ -99,7 +106,33 @@ export const ButtonLayouts = {
 
     },
 
-    [GameState.LOADING]: {}
+    [GameState.SETTINGS]: {
+
+        topLeft: {
+            icon: "Ouroboros",
+            action: "resetProgress"
+        },
+        
+
+        topRight: {
+            icon: "settings",
+            action: "toggleSettings"
+        },
+
+        bottomLeft: {
+            icon: "previous",
+            action: "previousMenu"
+        },
+
+        bottomRight: {
+            icon: "next",
+            action: "nextMenu"
+        },
+    },
+
+    [GameState.LOADING]: {
+
+    },
 
 };
 

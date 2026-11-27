@@ -192,7 +192,7 @@ void main() {
     float worldDistance = playerSDF;
 
     // Fixed world-space ripple spacing.
-    float rippleSpacing = u_playerRadius * 0.5;
+    float rippleSpacing = u_playerRadius * 0.75;
 
     // Generate outward-moving waves.
     float wave = 0.5 + 0.5 * cos(

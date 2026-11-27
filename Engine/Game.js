@@ -6,11 +6,39 @@ import { GameplayButtons } from "../UI/GameplayButtons.js";
 import { ButtonLayouts } from "../UI/ButtonLayouts.js";
 import { LevelManager } from "../Levels/LevelManager.js";
 import { Levels } from "../Levels/levels.js";
+import { AudioManager } from "../Audio/AudioManager.js";
+import { RippleManager } from "./RippleManager.js";
+import { SaveManager } from "../Save/SaveManager.js";
+import { SettingsManager } from "./SettingsManager.js"; 
+import { SettingsInputManager } from "./SettingsInputManager.js";
+import { BoundCollisionManager } from "../Levels/Bounds/BoundsCollisionManager.js";
+import { BoundTraversal } from "../Levels/Bounds/BoundsTraversal.js";
+import { PerformanceDiagnostics } from "./PerformanceDiagnostics.js";
 
 
 export class Game {
 
     constructor(renderer) {
+        
+        this.diagnostics = new PerformanceDiagnostics();
+        this.input = {
+            w: false,
+            a: false,
+            s: false,
+            d: false,
+            shift: false,
+        };
+
+        this.keys = {
+            shiftPressed: false,
+            gPressed: false,
+        };
+        this.mobileControls = false;
+        this.mobileShiftPressed = false;
+
+        this.audio = new AudioManager();
+
+
 
         this.fps = 0;
 
@@ -22,9 +50,80 @@ export class Game {
 
         this.stateManager = new GameStateManager();
 
-        this.settingsOpen = false;
+        this.settings = new SettingsManager();
+        this.applyAudioSettings();
+        this.settingSpacing = 700;
+        this.sliderLength = 400;
+        this.sliderThickness = 70;
+        this.settingsLayout = {
+            sliders: {
+                masterVolume: {
+                    position: [0, 0],
+                    length: this.sliderLength
+                },
+                musicVolume: {
+                    position: [700, 0],
+                    length: this.sliderLength
+                },
+                sfxVolume: {
+                    position: [1400, 0],
+                    length: this.sliderLength
+                },
+                gameZoom: {
+                    position: [2100, 0],
+                    length: this.sliderLength
+                }
+            },
+
+            toggles: {
+                mobileControls: {
+                    position: [4 * this.settingSpacing, 0],
+                    size: 220
+                }
+            }
+        };
+        for (const [setting, slider] of Object.entries(
+            this.settingsLayout.sliders
+        )) {
+            slider.value = this.settings.get(setting);
+        }
+        this.selectedSettingIndex = 0;
+        this.settingsTransition = {
+            phase: "idle",
+            opacity: 1.0,
+            fadeSpeed: 10.0,
+            targetIndex: null
+        };
+
+        this.activeSettingSliderIndex = -1;
+        this.hoveredSettingSliderIndex = -1;
+        this.settingsCameraMoving = false;
+
+        this.settingsOrder = [
+            ...Object.keys(this.settingsLayout.sliders),
+            ...Object.keys(this.settingsLayout.toggles)
+        ];
+
+        this.settingsInput = new SettingsInputManager(
+            renderer.canvas,
+            this
+        );
 
         this.gameplayButtons = new GameplayButtons(renderer.canvas);
+
+        this.gameplayButtons.mobileMode = this.mobileControls;
+
+        this.gameplayButtons.onShiftPress = () => {
+            if (this.stateManager.isPlaying) {
+                this.mobileShiftPressed = true;
+                this.updateShiftInput();
+            }
+        };
+
+        this.gameplayButtons.onShiftRelease = () => {
+            this.mobileShiftPressed = false;
+            this.updateShiftInput();
+        };
 
         this.checkpointRotation = 0
 
@@ -32,8 +131,14 @@ export class Game {
             this.handleGameplayButtonClick(id, action);
 
         };
-
         this.updateButtonConfig();
+
+        this.setMobileControls(
+            this.settings.get("mobileControls")
+        );
+
+
+        
 
         this.orb_texture = null;
 
@@ -42,6 +147,10 @@ export class Game {
         this.player = {
             x: null,
             y: null,
+            cameraTail: {
+                x: null,
+                y: null
+            },
 
             radius: 45,
 
@@ -63,7 +172,7 @@ export class Game {
             prevVx: null,
             prevVy: null,
 
-            orbRange: 650,
+            orbRange: 400,
             engaged: false,
             engagedOrb: null,
 
@@ -75,15 +184,37 @@ export class Game {
             renderer.canvas.width,
             renderer.canvas.height
         );
-
-        this.menuLevelSpacing = 700
+        this.camera.setNormalizedZoom(this.settings.get("gameZoom"));
+        this.gameZoom = this.camera.zoom;
 
         this.physics = null;
 
+        this.boundCollision = null;
+        this.boundTraversal = null;
+
+        this.saveManager = new SaveManager();
+
         this.levelManager = new LevelManager(Levels);
 
+        this.levelManager.restoreProgress(
+            this.saveManager.data.unlockedLevels,
+            this.saveManager.data.completedLevels
+        );
+        
+        this.rippleManager = new RippleManager();
+
+        this.levelTimer = 0;
+
+        this.orbEngagementCounts = new Map();
+
+        this.levelResults = null;
+
+        this.starAnimationTimer = 0;
+
         // Default main-menu selection.
-        this.selectedLevelId = Levels[0]?.id ?? null;
+        this.selectedLevelId = Levels.length > 0 ? 0 : null;
+
+        this.menuLevelSpacing = 700
 
         // No level is loaded until one is selected.
         this.level = null;
@@ -92,18 +223,9 @@ export class Game {
 
         this.nearbyOrbs = [];
 
-        this.input = {
-            w: false,
-            a: false,
-            s: false,
-            d: false,
-            shift: false,
-        };
 
-        this.keys = {
-            shiftPressed: false,
-            gPressed: false,
-        };
+
+
 
         this.renderer.ditheringEnabled = true;
 
@@ -111,8 +233,58 @@ export class Game {
 
         this.running = false;
 
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) {
+                this.audio.suspend();
+            } else {
+                this.audio.resume();
+            }
+        });
+
+        window.addEventListener("pagehide", () => {
+            this.audio.suspend();
+        });
+
+        document.addEventListener("visibilitychange", () => {
+            //console.log("Document hidden:", document.hidden);
+        });
+
+        document.addEventListener("contextmenu", (event) => {
+            event.preventDefault();
+        });
+        const canvas = document.querySelector("canvas");
+
+        canvas.addEventListener("contextmenu", e => {
+            e.preventDefault();
+        });
+        canvas.addEventListener("selectstart", e => {
+            e.preventDefault();
+        });
+
+        canvas.addEventListener("dragstart", e => {
+            e.preventDefault();
+        });
+        canvas.addEventListener("dblclick",(event) => {
+            event.preventDefault();
+
+        },{passive:false});
+
+        const resumeAudio = () => {
+            if (!document.hidden) {
+                this.initializeAudio();
+            }
+        };
+
+        window.addEventListener("pointerdown", resumeAudio);
+        window.addEventListener("keydown", resumeAudio);
     }
 
+    updateShiftInput() {
+        this.input.shift =
+            this.keys.shiftPressed ||
+            this.mobileShiftPressed;
+    }
+    
     updateFPS(dt) {
 
         this.frameCount++;
@@ -122,7 +294,7 @@ export class Game {
 
             this.fps = this.frameCount / this.fpsTimer;
 
-            console.log(`FPS: ${this.fps.toFixed(1)}`);
+            //console.log(`FPS: ${this.fps.toFixed(1)}`);
 
             this.frameCount = 0;
             this.fpsTimer = 0;
@@ -130,16 +302,120 @@ export class Game {
 
     }
 
+    changeSelectedSetting(direction) {
+        const count = this.settingsOrder.length;
+
+        this.selectedSettingIndex =
+            (this.selectedSettingIndex + direction + count) % count;
+
+        this.settingsTransition.phase = "idle";
+        this.settingsTransition.opacity = 1.0;
+        this.settingsTransition.targetIndex = null;
+
+        this.settingsCameraMoving = true;
+    }
+
+    toggleSetting(setting) {
+
+        const value = !this.settings.get(setting);
+
+        if (!this.settings.set(setting, value)) return;
+
+        if (setting === "mobileControls") {
+            this.setMobileControls(value);
+        }
+    }
+
+    updateSettingsTransition(dt) {
+
+        const transition = this.settingsTransition;
+
+        switch (transition.phase) {
+
+            case "idle":
+                transition.opacity = 1.0;
+                break;
+
+            case "fadeOut":
+
+                transition.opacity = Math.max(
+                    0.0,
+                    transition.opacity - transition.fadeSpeed * dt
+                );
+
+                if (transition.opacity <= 0.0) {
+
+                    this.selectedSettingIndex = transition.targetIndex;
+
+                    transition.targetIndex = null;
+                    transition.phase = "waitForCamera";
+                }
+
+                break;
+
+            case "waitForCamera": {
+
+                const setting = this.settingsOrder[
+                    this.selectedSettingIndex
+                ];
+
+                const control =
+                    this.settingsLayout.sliders[setting] ??
+                    this.settingsLayout.toggles[setting];
+
+                const target = control.position;
+
+                const dx = this.camera.x - target[0];
+                const dy = this.camera.y - target[1];
+
+                const distance = Math.hypot(dx, dy);
+
+                if (distance < 5.0) {
+                    transition.phase = "fadeIn";
+                }
+
+                break;
+            }
+
+            case "fadeIn":
+
+                transition.opacity = Math.min(
+                    1.0,
+                    transition.opacity + transition.fadeSpeed * dt
+                );
+
+                if (transition.opacity >= 1.0) {
+                    transition.phase = "idle";
+                }
+
+                break;
+        }
+    }
+
     handleGameplayButtonClick(id, action) {
-        console.log("Button clicked:", id, action);
+
+        this.initializeAudio();
+
+        const sound = "buttonPress";
+
+        this.playSFX(sound);
+
+        //console.log("Button clicked:", id, action);
         switch (action) {
 
+            case "openSettings":
+                this.changeState(GameState.SETTINGS)
+                break;
+
             case "toggleSettings":
-                this.toggleSettings();
+                this.changeState(
+                    this.stateManager.inSettings
+                        ? this.stateManager.previous
+                        : GameState.SETTINGS
+                );
                 break;
 
             case "openMenu":
-                this.settingsOpen = false;
                 this.changeState(GameState.MAIN_MENU);
                 break;
 
@@ -167,21 +443,111 @@ export class Game {
                     this.startLevel(nextLevelId);
                 }
 
+                else {
+                    //start from beginning
+                }
+
                 break;
             }
 
             case "previousMenu":
-                this.changeSelectedLevel(-1);
+
+                if (this.stateManager.is(GameState.SETTINGS)) {
+                    this.changeSelectedSetting(-1);
+                } else {
+                    this.changeSelectedLevel(-1);
+                }
+
                 break;
 
+
             case "nextMenu":
-                this.changeSelectedLevel(1);
+
+                if (this.stateManager.is(GameState.SETTINGS)) {
+                    this.changeSelectedSetting(1);
+                } else {
+                    this.changeSelectedLevel(1);
+                }
+
                 break;
+            
+            case "resetProgress":
+                this.resetProgress();
+                break;
+
         }
 
     }
 
+    resetProgress() {
 
+        const firstLevelId = this.levelManager.levels.length > 0 ? 0 : undefined;
+
+        if (firstLevelId === undefined) return;
+
+        // Reset all saved settings to their defaults.
+        this.settings.reset();
+
+        // Reset all saved progression.
+        this.saveManager.resetProgress(firstLevelId);
+
+        // Reload the game from a completely clean state.
+        window.location.reload();
+    }
+
+    setAudioSetting(setting, value) {
+
+        //console.log("Setting volume:", setting, value);
+
+        if (!this.settings.set(setting, value)) {
+            //console.log("SettingsManager rejected setting:", setting);
+            return;
+        }
+
+        this.applyAudioSettings();
+    }
+
+    setGameZoom(value) {
+
+        value = Math.max(0, Math.min(1, value));
+
+        if (!this.settings.set("gameZoom", value)) return;
+
+        this.gameZoom = this.camera.minZoom *
+            Math.pow(this.camera.maxZoom / this.camera.minZoom, value);
+
+        this.settingsLayout.sliders.gameZoom.value = value;
+
+    }
+
+    playSFX(sound) {
+
+        const masterVolume = this.settings.get("masterVolume");
+        const sfxVolume = this.settings.get("sfxVolume");
+        const finalVolume =
+            masterVolume *
+            sfxVolume;
+
+        this.audio.playSound(sound, finalVolume);
+
+    }
+
+    applyAudioSettings() {
+
+        this.audio.setMasterVolume(
+            this.settings.get("masterVolume")
+        );
+
+        this.audio.setMusicVolume(
+            this.settings.get("musicVolume")
+        );
+
+        this.audio.setSFXVolume(
+            this.settings.get("sfxVolume")
+        );
+
+    }
+    
     setupInput() {
 
         window.addEventListener("keydown", (event) => {
@@ -202,8 +568,8 @@ export class Game {
             }
 
             if (key === "shift") {
-                this.input.shift = true;
                 this.keys.shiftPressed = true;
+                this.updateShiftInput();
 
                 event.preventDefault();
                 return;
@@ -222,9 +588,8 @@ export class Game {
             const key = event.key.toLowerCase();
 
             if (key === "shift") {
-
                 this.keys.shiftPressed = false;
-                this.input.shift = false;
+                this.updateShiftInput();
 
                 event.preventDefault();
                 return;
@@ -250,11 +615,20 @@ export class Game {
 
             event.preventDefault();
             
-            if (this.stateManager.is(GameState.MAIN_MENU)){
+            if (this.stateManager.current === GameState.MAIN_MENU ||
+                this.stateManager.current === GameState.SETTINGS
+            ){
+                
                 return;
             }
-
+            //console.log("mouse Wheel")
             this.camera.adjust_zoom(event.deltaY);
+            this.gameZoom = this.camera.zoom;
+
+            const normalized = this.camera.getNormalizedZoom();
+
+            this.settings.set("gameZoom", normalized);
+            this.settingsLayout.sliders.gameZoom.value = normalized;
 
         }, { passive: false });
 
@@ -267,30 +641,132 @@ export class Game {
             this.input[key] = false;
         }
 
-    }
+        this.keys.shiftPressed = false;
+        this.mobileShiftPressed = false;
 
+        for (const button of Object.values(this.gameplayButtons.buttons)) {
+            button.pressed = false;
+        }
+
+    }
 
     changeState(nextState) {
 
-        if (this.stateManager.is(nextState)) return;
-
-        if (nextState === GameState.MAIN_MENU) {
-            this.camera.zoom = 1.0;
-            this.camera.set_position(0,0);
+        this.clearGameplayInput();
+        if (nextState === GameState.PAUSED && this.mobileControls) {
+            nextState = GameState.PLAYING;
         }
 
-        this.clearGameplayInput();
-
         this.stateManager.change(nextState);
+
+        switch (nextState) {
+
+            case GameState.MAIN_MENU:
+
+                this.camera.zoom = 1.0;
+
+                if (this.levelManager.currentLevelId !== null) {
+                    this.selectedLevelId = this.levelManager.currentLevelId;
+                }
+
+                this.camera.set_position(
+                    this.selectedLevelId * this.menuLevelSpacing,
+                    0
+                );
+
+                this.audio.playMusic("menu", 1.5);
+                break;
+
+            case GameState.SETTINGS:
+
+                this.camera.zoom = 1.0;
+                this.camera.set_position(0, 0);
+                this.selectedSettingIndex = 0;
+                break;
+
+            case GameState.PLAYING:
+                if (this.stateManager.previous === GameState.PAUSED){
+                    this.camera.set_target_position(
+                        this.player.cameraTail.x,
+                        this.player.cameraTail.y
+                    )
+                }
+                else{
+                    this.camera.set_position(
+                        this.player.cameraTail.x,
+                        this.player.cameraTail.y
+                    );
+
+                    this.camera.set_target_position(
+                        this.player.cameraTail.x,
+                        this.player.cameraTail.y
+                    );
+                    
+                }
+                this.camera.zoom = this.gameZoom;
+
+                this.audio.playMusic("gameplay", 1.5);
+                break;
+
+            case GameState.PAUSED:
+                if (this.stateManager.previous === GameState.PLAYING){
+                    this.camera.set_target_position(
+                        this.camera.x,
+                        this.camera.y
+                    )
+                }
+                else{
+                    this.camera.set_position(
+                        this.player.cameraTail.x,
+                        this.player.cameraTail.y
+                    );
+
+                    this.camera.set_target_position(
+                        this.player.cameraTail.x,
+                        this.player.cameraTail.y
+                    );
+                    
+                }
+                this.camera.zoom = this.gameZoom;
+
+                
+                break;
+
+            default:
+                break;
+        }
 
         this.updateButtonConfig();
 
         if (this.stateManager.isPlaying) {
-            this.input.shift = this.keys.shiftPressed;
+            this.updateShiftInput();
+        }
+    }
+
+    setMobileControls(enabled) {
+
+        this.mobileControls = enabled;
+        this.gameplayButtons.mobileMode = enabled;
+
+        this.mobileShiftPressed = false;
+        this.updateShiftInput();
+
+        this.updateButtonConfig();
+
+        for (const button of Object.values(this.gameplayButtons.buttons)) {
+            button.pressed = false;
         }
 
     }
-   
+
+    resetLevelTracker() {
+
+        this.levelTimer = 0;
+
+        this.levelResults = null;
+
+    } 
+
 
     startLevel(levelId) {
 
@@ -304,13 +780,28 @@ export class Game {
 
         this.level = level;
 
+        this.boundCollision = new BoundCollisionManager(
+            this.level.bounds,
+            {
+                interactionRadius: 40
+            }
+        );
+
+        this.boundTraversal = new BoundTraversal(
+            this.boundCollision
+        );
+
+        this.resetLevelTracker();
+
         this.levelManager.setCurrentLevel(levelId);
+        this.selectedLevelId = levelId;
 
-        this.physics = new Physics();
+        this.physics = new Physics(
+            this.boundCollision,
+            this.boundTraversal
+        );
         this.checkpointRotation = 0
-
-        // Background texture
-        this.level.background.texture = this.backgroundTexture;
+        this.rippleManager.clear();
 
         // Ending checkpoint
         this.checkpointPosition = this.level.checkpoint_position;
@@ -324,9 +815,11 @@ export class Game {
 
         const start = this.level.start;
 
-        // Reset player position and velocity
         this.player.x = start.position.x;
         this.player.y = start.position.y;
+
+        this.player.cameraTail.x = this.player.x;
+        this.player.cameraTail.y = this.player.y;
 
         this.player.vx = start.speed.x;
         this.player.vy = start.speed.y;
@@ -359,28 +852,34 @@ export class Game {
         );
 
         this.clearGameplayInput();
-        this.settingsOpen = false;
+
 
         this.changeState(GameState.PLAYING);
     }
 
+    async initializeAudio() {
+
+        await this.audio.resume();
+
+        if (this.stateManager.is(GameState.MAIN_MENU)) {
+            this.audio.playMusic("menu", 0.7);
+        }
+
+    }
 
     async start() {
 
-        this.backgroundTexture =
-            await this.renderer.load_render_texture(
-                "./Assets/grid_background.png"
-            );
-
+        await this.audio.load().catch(error => {
+            console.error("Audio loading failed:", error);
+        });
+        this.initializeAudio();
         this.changeState(GameState.MAIN_MENU);
-
+        this.diagnostics.set_enabled(false);
         this.running = true;
         this.lastFrameTime = null;
 
         requestAnimationFrame(this.loop);
-
     }
-
 
     loop = (timestamp) => {
 
@@ -391,30 +890,58 @@ export class Game {
             requestAnimationFrame(this.loop);
             return;
         }
+        
+        this.diagnostics.beginFrame(timestamp);
 
         const elapsed = timestamp - this.lastFrameTime;
         this.lastFrameTime = timestamp;
 
-        this.updateFPS(elapsed / 1000);
+        const dt = elapsed / 1000;
 
+        this.updateFPS(dt);
 
         if (this.stateManager.isPlaying) {
-            this.update(elapsed/1000);
+
+            let t = this.diagnostics.begin("Ripple Update");
+            this.rippleManager.update(dt);
+            this.diagnostics.end("Ripple Update", t);
+
+            t = this.diagnostics.begin("Game Update");
+            this.update(dt);
+            this.diagnostics.end("Game Update", t);
         }
-        this.updateCamera(
-            elapsed / 1000,
-            this.stateManager.isPlaying
-        );
+
+        if (this.stateManager.current === GameState.LEVEL_COMPLETED) {
+            this.starAnimationTimer += dt;
+        }
+
+        let t = this.diagnostics.begin("Camera Update");
+        this.updateCamera(dt);
+        this.diagnostics.end("Camera Update", t);
+
+        if (this.stateManager.current === GameState.SETTINGS) {
+
+            t = this.diagnostics.begin("Settings Input");
+
+            this.settingsInput.updateHover(
+                this.settingsInput.mousePosition
+            );
+
+            this.updateSettingsTransition(dt);
+
+            this.diagnostics.end("Settings Input", t);
+        }
+
+        t = this.diagnostics.begin("Renderer");
 
         this.renderer.render(this);
 
+        this.diagnostics.end("Renderer", t);
 
-
+        this.diagnostics.endFrame();
 
         requestAnimationFrame(this.loop);
-
     };
-
 
     updateValidOrbs() {
 
@@ -425,7 +952,6 @@ export class Game {
         );
 
     }
-
 
     updateOrbInteractions(dt) {
 
@@ -486,39 +1012,76 @@ export class Game {
 
     }
 
-
     updateCamera(dt) {
-
+        this.settingsCameraMoving = false;
         this.camera.reset_size(
             this.renderer.canvas.width,
             this.renderer.canvas.height
         );
 
-        if (this.stateManager.isPlaying) {
+        if (this.stateManager.current === GameState.PLAYING) {
 
-            this.camera.set_target_position(
-                this.player.x - this.player.vx * this.camera.lookBehind,
-                this.player.y - this.player.vy * this.camera.lookBehind
+            const desiredTailX =
+                this.player.x - this.player.vx * this.camera.lookBehind;
+
+            const desiredTailY =
+                this.player.y - this.player.vy * this.camera.lookBehind;
+
+            const alpha = 1 - Math.exp(-this.camera.smoothing * dt);
+
+            this.player.cameraTail.x +=
+                (desiredTailX - this.player.cameraTail.x) * alpha;
+
+            this.player.cameraTail.y +=
+                (desiredTailY - this.player.cameraTail.y) * alpha;
+
+            this.camera.set_position(
+                this.player.cameraTail.x,
+                this.player.cameraTail.y
             );
 
-            this.camera.move_toward_target_position(dt);
-
+            //this.camera.move_toward_target_position(dt);
         } else if (this.stateManager.current === GameState.MAIN_MENU) {
 
-            const selectedIndex = this.levelManager.levels.findIndex(
-                level => level.id === this.selectedLevelId
-            );
+            const selectedIndex = this.selectedLevelId;
 
-            if (selectedIndex >=0 && selectedIndex < this.levelManager.levels.length) {
+            if (
+                Number.isInteger(selectedIndex) &&
+                selectedIndex >= 0 &&
+                selectedIndex < this.levelManager.levels.length
+            ) {
 
                 this.camera.set_target_position(
                     selectedIndex * this.menuLevelSpacing,
                     0
                 );
+
                 this.camera.move_toward_target_position(dt, 20.0);
-
             }
+        } else if (this.stateManager.current === GameState.SETTINGS) {
 
+            const setting = this.settingsOrder[
+                this.selectedSettingIndex
+            ];
+
+            const control =
+                this.settingsLayout.sliders[setting] ??
+                this.settingsLayout.toggles[setting];
+
+            const position = control.position;
+
+            this.camera.set_target_position(
+                position[0],
+                position[1]
+            );
+
+            this.camera.move_toward_target_position(dt, 20.0);
+
+            const dx = this.camera.x - position[0];
+            const dy = this.camera.y - position[1];
+
+            this.settingsCameraMoving =
+                Math.hypot(dx, dy) > 1.0;
         } else {
             return;
         }
@@ -527,123 +1090,213 @@ export class Game {
 
     }
 
-
     updateButtonConfig() {
 
-        const layout = {
-            ...(ButtonLayouts[this.stateManager.current] ?? {})
-        };
+        const layout = ButtonLayouts[this.stateManager.current];
 
-        if (this.settingsOpen) {
+        if (!layout) return;
 
-            if (this.stateManager.current == GameState.MAIN_MENU){
-                layout.topLeft = {
-                    icon: "menu",
-                    action: "toggleSettings"
-                };
-            }
+        const { mobile, ...baseLayout } = layout;
 
-
-            layout.bottomLeft = {
-                icon: "previous",
-                action: "previousMenu"
-            };
-
-            layout.bottomRight = {
-                icon: "next",
-                action: "nextMenu"
-            };
-
-        }
-
-        this.gameplayButtons.configureButtons(layout);
+        this.gameplayButtons.configureButtons(
+            this.mobileControls && mobile
+                ? { ...baseLayout, ...mobile }
+                : baseLayout
+        );
 
     }
-
-
-    toggleSettings() {
-
-        this.settingsOpen = !this.settingsOpen;
-
-        // Opening settings pauses active gameplay.
-        if (
-            this.settingsOpen &&
-            this.stateManager.isPlaying
-        ) {
-            this.changeState(GameState.PAUSED);
-            return;
-        }
-
-        this.updateButtonConfig();
-
-    }
-
 
     changeSelectedLevel(direction) {
 
-        const levels = this.levelManager.levels;
+        const count = this.levelManager.levels.length;
 
-        const currentIndex = levels.findIndex(
-            level => level.id === this.selectedLevelId
+        if (count === 0 || direction === 0) return;
+
+        const step = Math.sign(direction);
+
+        for (let offset = 1; offset <= count; offset++) {
+
+            const index =
+                (this.selectedLevelId + step * offset + count) % count;
+
+            if (this.levelManager.isUnlocked(index)) {
+                this.selectedLevelId = index;
+                return;
+            }
+        }
+    }
+
+    calculateLevelResults() {
+
+        const completionTime = this.levelTimer;
+
+        const orbMastery = this.level.orbs.every(
+            orb => orb.interactionCount <= 1
         );
 
-        if (currentIndex === -1) return;
+        const starTime = this.level.starTime;
+        //console.log(this.levelTimer)
 
-        const nextIndex = currentIndex + direction;
+        const speed = Number.isFinite(starTime)
+            && completionTime <= starTime 
+            && orbMastery;
 
-        if (nextIndex < 0 || nextIndex >= levels.length) return;
+        const stars = {
+            completion: true,
+            orbMastery,
+            speed
+        };
 
-        this.selectedLevelId = levels[nextIndex].id;
+        return {
+            completionTime,
+            orbMastery,
+            starTime,
+            speed,
+            stars,
+            starCount: Object.values(stars).filter(Boolean).length
+        };
 
     }
 
-
     update(dt) {
+        if (this.levelResults === null){   
+            this.levelTimer += dt;
+        }
 
+        let t = this.diagnostics.begin("Orb Grid Query");
         this.updateValidOrbs();
+        this.diagnostics.end("Orb Grid Query", t);
 
-        //checkpoin 
+        const eventPosition = {
+            x: this.player.x,
+            y: this.player.y
+        };
+
+        const previousEngagedOrb = this.physics.engagedOrb;
+
+        t = this.diagnostics.begin("Physics Update");
+
+        const previousX = this.player.x;
+        const previousY = this.player.y;
 
         const checkpointReached = this.physics.update(
             this.player,
             this.input,
-            this.level.background,
             this.nearbyOrbs,
             dt,
             this.checkpointPosition,
             this.checkpointRadius,
-            this.level.orbs.every(orb => orb.engagedOnce)
+            this.level.orbs.every(orb => orb.engagedOnce),
+            this.audio
         );
 
-        this.updateValidOrbs();
+        const movementX = this.player.x - previousX;
+        const movementY = this.player.y - previousY;
 
+        this.diagnostics.player = {
+            movement: Math.hypot(movementX, movementY),
+            velocity: Math.hypot(this.player.vx, this.player.vy),
+            dt
+        };
+
+        this.diagnostics.end("Physics Update", t);
+
+
+
+        const currentEngagedOrb = this.physics.engagedOrb;
+        const checkpointEntered = this.physics.checkpointEnterSignal;
+
+        // Orb captured.
+        if (previousEngagedOrb === null && currentEngagedOrb !== null) {
+            this.rippleManager.create(eventPosition);
+            this.playSFX("orbInteraction");
+        }
+
+        // Orb released.
+        else if (previousEngagedOrb !== null && currentEngagedOrb === null) {
+            this.rippleManager.create(eventPosition);
+            this.playSFX("orbInteraction");
+        }
+
+        this.updateValidOrbs();
         this.updateOrbInteractions(dt);
+
+        this.updateCheckpointRotation();
+
+        // Check for level completion.
+        // Check for checkpoint contact.
+        if (checkpointEntered) {
+
+            this.rippleManager.create(eventPosition);
+            this.playSFX("checkpointContact");
+
+            if (this.levelResults === null) {
+                this.levelResults = this.calculateLevelResults();
+            }
+        }
+
+        if (checkpointReached) {
+            
+            const levelId = this.levelManager.currentLevelId;
+
+            // Update the level's best star score.
+            this.saveManager.updateLevelRecord(
+                levelId,
+                this.levelResults.starCount
+            );
+
+            // Update progression.
+            this.levelManager.completeLevel(levelId);
+
+            // Persist unlocked and completed levels.
+            this.saveManager.data.unlockedLevels = [
+                ...this.levelManager.unlockedLevelIds
+            ];
+
+            this.saveManager.data.completedLevels = [
+                ...this.levelManager.completedLevelIds
+            ];
+
+            this.saveManager.save();
+
+            this.playSFX("checkpointReached");
+
+            this.starAnimationTimer = 0;
+
+            this.changeState(GameState.LEVEL_COMPLETED);
+
+            return;
+        }
+    }
+
+    updateCheckpointRotation() {
 
         const dx = this.player.x - this.checkpointPosition[0];
         const dy = this.player.y - this.checkpointPosition[1];
 
-        const playerDistance = Math.hypot(dx, dy);
+        const distance = Math.hypot(dx, dy);
 
-        const proximity = Math.max(
+        // Normalize distance relative to checkpoint radius.
+        // Normalize distance relative to checkpoint radius.
+        // Normalize distance relative to checkpoint radius.
+        const t = Math.max(
             0,
-            Math.min(1, 1 - playerDistance / this.checkpointRadius)
+            Math.min(1, distance / this.checkpointRadius)
         );
 
-        const rotationSpeed = 40.0 * proximity * (1.0 - proximity);
+        // Spread the curve toward the final rotation.
+        const curvePower = 0.5;
+        const adjustedT = Math.pow(t, curvePower);
 
-        this.checkpointRotation += rotationSpeed * dt;
+        // Smooth acceleration and deceleration.
+        const curve = adjustedT * adjustedT * adjustedT * (
+            adjustedT * (adjustedT * 6.0 - 15.0) + 10.0
+        );
 
-        // Check for level completion
-        if (checkpointReached) {
+        const maxRotation = 10 * (Math.PI / 6);
 
-            this.levelManager.completeLevel(
-                this.levelManager.currentLevelId
-            );
-
-            this.changeState(GameState.LEVEL_COMPLETED);
-            return;
-        }
-
+        this.checkpointRotation = maxRotation * (1.0 - curve);
     }
 
 }
+ 

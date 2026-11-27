@@ -5,6 +5,10 @@ export class GameplayButtons {
     constructor(canvas) {
 
         this.canvas = canvas;
+        this.mobileMode = false;
+        this.shiftButtonId = "bottomRight";
+        this.onShiftPress = null;
+        this.onShiftRelease = null;
 
         this.buttons = {
 
@@ -53,7 +57,9 @@ export class GameplayButtons {
             play: 4,
             pause: 5,
             previous: 6,
-            next: 7
+            next: 7,
+            Ouroboros: 8,
+            shift:9,
         };
 
 
@@ -73,15 +79,91 @@ export class GameplayButtons {
         this.updateLayout();
 
         // Mouse events
-        this.canvas.addEventListener("mousemove", (event) => {
+        // Pointer events (mouse + touchscreen)
+
+        this.canvas.addEventListener("pointermove", (event) => {
             this.updateMousePosition(event);
         });
 
-        this.canvas.addEventListener("mouseleave", () => {
-            this.clearHover();
+        this.canvas.addEventListener("pointerleave", (event) => {
+            if (event.pointerType === "mouse") {
+                this.clearHover();
+            }
         });
 
+        this.canvas.addEventListener("pointerdown", (event) => {
+
+            this.updateMousePosition(event);
+
+            this.canvas.setPointerCapture(event.pointerId);
+
+            for (const button of Object.values(this.buttons)) {
+
+                button.pressed =
+                    button.enabled &&
+                    this.isInsideRegion(
+                        this.mouse.x,
+                        this.mouse.y,
+                        button.id
+                    );
+                if (
+                    this.getButtonAction(button) === "shift" &&
+                    button.pressed
+                ) {
+                    this.onShiftPress?.();
+                    break;
+                }
+            }
+        });
+
+        const releaseButtons = (event) => {
+
+            for (const button of Object.values(this.buttons)) {
+
+                const wasPressed = button.pressed;
+
+                if (
+                    this.getButtonAction(button) === "shift" &&
+                    wasPressed
+                ) {
+                    this.onShiftRelease?.();
+                }
+
+                // Mobile: activate on release, provided the finger
+                // is still inside the button it originally pressed.
+                if (
+                    this.mobileMode &&
+                    wasPressed &&
+                    button.enabled &&
+                    this.isInsideRegion(
+                        this.mouse.x,
+                        this.mouse.y,
+                        button.id
+                    )
+                ) {
+                    const action = this.getButtonAction(button);
+
+                    if (action !== "shift") {
+                        this.onButtonClick?.(button.id, action);
+                    }
+                }
+
+                button.pressed = false;
+            }
+
+            if (this.mobileMode) {
+                this.clearHover();
+            } else {
+                this.updateHover();
+            }
+        };
+
+        window.addEventListener("pointerup", releaseButtons);
+        window.addEventListener("pointercancel", releaseButtons);
+
         this.canvas.addEventListener("click", (event) => {
+
+            if (this.mobileMode) return;
 
             this.updateMousePosition(event);
 
@@ -89,35 +171,14 @@ export class GameplayButtons {
 
                 if (!button.enabled || !button.hovered) continue;
 
-                this.onButtonClick?.(
-                    button.id,
-                    button.action
-                );
+                const action = this.getButtonAction(button);
+
+                if (action === "shift") break;
+
+                this.onButtonClick?.(button.id, action);
 
                 break;
-
             }
-
-        });
-
-        this.canvas.addEventListener("mousedown", (event) => {
-
-            this.updateMousePosition(event);
-
-            for (const button of Object.values(this.buttons)) {
-                button.pressed = button.enabled && button.hovered;
-            }
-
-        });
-
-        window.addEventListener("mouseup", () => {
-
-            for (const button of Object.values(this.buttons)) {
-                button.pressed = false;
-            }
-
-            this.updateHover();
-
         });
 
     }
@@ -132,7 +193,7 @@ export class GameplayButtons {
             button.icon = config?.icon ?? null;
             button.action = config?.action ?? null;
             button.enabled = config !== undefined &&
-                 config.enabled !== false;
+                config.enabled !== false;
 
             // Clear interaction state when changing layouts.
             button.hovered = false;
@@ -159,6 +220,10 @@ export class GameplayButtons {
 
         this.updateHover();
 
+    }
+
+    getButtonAction(button) {
+        return button.action;
     }
 
 
@@ -208,7 +273,8 @@ export class GameplayButtons {
                     this.mouse.x,
                     this.mouse.y,
                     id
-                );
+                ) &&
+                (!this.mobileMode || button.pressed);
 
         }
 

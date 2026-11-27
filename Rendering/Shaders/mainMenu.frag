@@ -7,6 +7,7 @@ uniform vec2 u_resolution;
 uniform int u_levelCount;
 uniform int u_levelUnlocked[32];
 uniform int u_levelCompleted[32];
+uniform int u_levelRecord[32];
 
 uniform vec2 u_cameraPosition;
 uniform float u_zoom;
@@ -21,6 +22,18 @@ float smin(float a, float b, float k) {
     float h = max(k - abs(a - b), 0.0) / k;
     return min(a, b) - h * h * k * 0.25;
 }
+
+float drawDot(vec2 p, vec2 center, float radius) {
+
+    return 1.0 - smoothstep(
+        radius - 0.002,
+        radius + 0.002,
+        length(p - center)
+    );
+
+}
+
+
 // Circle
 
 float sdCircle(vec2 p, float r) {
@@ -197,33 +210,30 @@ void main() {
 
 
     // Level masks
+    vec3 scoreColor = vec3(0.0);
 
     float levelMask = 0.0;
     float lockMask = 0.0;
     float starMask = 0.0;
+    float scoreMask = 0.0;
 
 
     // Level circles
 
+
     for (int i = 0; i < u_levelCount; i++) {
 
         // World position
-
         vec2 worldPosition = vec2(
             float(i) * u_levelSpacing,
             0.0
         );
 
-
         // Camera-relative position
-
         vec2 delta = worldPosition - u_cameraPosition;
-
         float distance = length(delta);
 
-
         // Radial camera projection
-
         float scaledDistance = distance * u_zoom;
 
         float denominator =
@@ -240,32 +250,24 @@ void main() {
         vec2 projectedPosition =
             screenCenter + delta * projectionScale;
 
-
         // Radial projection scale
-
         float radialScale =
             u_viewRadius *
             u_zoom *
             u_compression /
             (denominator * denominator);
 
-
         // Circle size
-
         float circleRadius = 300.0 * radialScale;
 
-
         // Fade near projection boundary
-
         float visibility = 1.0 - smoothstep(
             u_viewRadius * 0.95,
             u_viewRadius,
             screenRadius
         );
 
-
         // Draw circle
-
         float circle = drawCircle(
             screenPosition,
             projectedPosition,
@@ -277,35 +279,23 @@ void main() {
             circle * visibility
         );
 
+        // Normalize icon coordinates
+        vec2 iconPosition =
+            (screenPosition - projectedPosition) /
+            max(circleRadius * 0.75, 0.001);
 
         // Check whether this level is locked
-
         if (u_levelUnlocked[i] == 0) {
-
-            // Normalize icon coordinates
-
-            vec2 iconPosition =
-                (screenPosition - projectedPosition) /
-                max(circleRadius * 0.75, 0.001);
-
-
-            // Calculate lock shape
 
             float lockDistance = sdLock(iconPosition);
 
-
-            // Soft edge: 8 world units
-
-            float edgeWidth = 16.0 / 112.5;
+            float edgeWidth = 8.0 / 112.5;
 
             float lock = 1.0 - smoothstep(
                 0.0,
                 edgeWidth,
                 lockDistance
             );
-
-
-            // Lock visibility
 
             lockMask = max(
                 lockMask,
@@ -319,14 +309,10 @@ void main() {
 
         if (u_levelCompleted[i] == 1) {
 
-            vec2 iconPosition =
-                (screenPosition - projectedPosition) /
-                max(circleRadius * 0.75, 0.001);
-
             float starDistance = sdStar5(
                 iconPosition,
-                0.35,
-                0.20
+                0.375,
+                0.18
             );
 
             float edgeWidth = max(fwidth(starDistance), 0.002);
@@ -341,6 +327,61 @@ void main() {
                 starMask,
                 star * visibility
             );
+        }
+
+        // ========================================================
+        // LEVEL SCORE DOTS
+        // ========================================================
+
+        // Only display when camera is focused on this level.
+        if (distance * u_zoom < u_viewRadius * 0.4 &&
+            u_levelRecord[i] > 0) {
+
+            float dotRadius = 0.035;
+            float dotSpacing = 0.11;
+
+            for (int j = 0; j < 3; j++) {
+
+                if (j >= u_levelRecord[i]) {
+                    break;
+                }
+
+                // Center the dots horizontally.
+                float y = (
+                    float(j) -
+                    (float(u_levelRecord[i]) - 1.0) * 0.5
+                ) * dotSpacing;
+
+                vec2 dotCenter = vec2(0.0, y);
+                float dotDistance = length(iconPosition - dotCenter);
+
+                float dot = 1.0 - smoothstep(
+                    dotRadius - 0.002,
+                    dotRadius + 0.002,
+                    dotDistance
+                );
+
+                // Identical radial gradient for every dot.
+                float brightness = mix(
+                    0.5,
+                    0.16,
+                    smoothstep(0.0, dotRadius, dotDistance)
+                );
+
+                scoreColor = mix(
+                    scoreColor,
+                    vec3(brightness),
+                    dot
+                );
+
+                float fade = 1.0 - smoothstep(
+                    0.0,
+                    u_viewRadius * 0.4,
+                    distance * u_zoom
+                );
+
+                scoreMask = max(scoreMask, dot * fade);
+            }
         }
     }
 
@@ -374,6 +415,16 @@ void main() {
         starColor,
         starMask
     );
+
+
+    // Level score dots
+
+    finalColor = mix(
+        finalColor,
+        scoreColor,
+        scoreMask
+    );
+
 
     fragColor = vec4(finalColor, 1.0);
 }
