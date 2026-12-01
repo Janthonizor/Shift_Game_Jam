@@ -5,6 +5,7 @@ import { createCheckpointShaderConfig } from "./ShaderConfig/CheckpointShaderCon
 import { createFilamentShaderConfig } from "./ShaderConfig/FilamentShaderConfig.js";
 import { createPlayerShaderConfig } from "./ShaderConfig/PlayerShaderConfig.js";
 import { createPlayer2ShaderConfig } from "./ShaderConfig/Player2ShaderConfig.js";
+import { createPlayer3ShaderConfig } from "./ShaderConfig/Player3ShaderConfig.js";
 import { createGameplayButtonsShaderConfig } from "./ShaderConfig/ButtonsShaderConfig.js";
 import { createMainMenuShaderConfig } from "./ShaderConfig/MainMenuShaderConfig.js";
 import { createLevelCompletedShaderConfig } from "./ShaderConfig/LevelCompletedShaderConfig.js";
@@ -416,6 +417,16 @@ export class Renderer {
         );
 
         await this.shaderManager.register(
+            "player3",
+            createPlayer3ShaderConfig(
+                vertex,
+                new URL("./Shaders/player3.frag", import.meta.url),
+                this.vertexBuffer,
+                this.playerVertices
+            )
+        );
+
+        await this.shaderManager.register(
             "gameplayButtons",
             createGameplayButtonsShaderConfig(
                 vertex,
@@ -467,7 +478,7 @@ export class Renderer {
 
         this.gameOverviewTexture = await loadTexture(
             this.gl,
-            new URL("../Assets/game_overview.png", import.meta.url)
+            new URL("../Assets/game_overview_01.png", import.meta.url)
         );
     }
 
@@ -767,19 +778,26 @@ export class Renderer {
         sm.draw();
     }
 
-    renderPlayer2(player, camera, skin) {
+    renderPlayerHistory(player, camera, skin) {
         const tailPositions = player.tailPositions;
-        const pointCount = tailPositions.x.length;
+        const historyPointCount = tailPositions.x.length;
 
         if (
-            pointCount !== skin.bounds.pointCount ||
-            tailPositions.y.length !== pointCount
+            historyPointCount !== skin.bounds.pointCount ||
+            tailPositions.y.length !== historyPointCount
         ) {
             throw new Error(
                 `Skin '${skin.id}' requires ${skin.bounds.pointCount} paired tail-history positions.`
             );
         }
 
+        const tailLength = skin.tailLength === undefined
+            ? 1
+            : skin.tailLength;
+        const pointCount = Math.max(
+            2,
+            Math.floor(historyPointCount * tailLength)
+        );
         const bounds = this.playerBounds;
         bounds.left = Infinity;
         bounds.right = -Infinity;
@@ -822,8 +840,8 @@ export class Renderer {
         this.createQuadVertices(bounds, this.playerVertices);
 
         const sm = this.shaderManager;
-        sm.activate("player2", "framebuffer");
-        sm.upload("player2", {
+        sm.activate(skin.shader, "framebuffer");
+        sm.upload(skin.shader, {
             u_resolution: this.fullscreenResolution,
             u_screenPosition: this.framePlayer2ScreenPosition,
             u_size: this.framePlayer2Size,
@@ -840,7 +858,7 @@ export class Renderer {
             u_previewClipRadius: this.skinPreviewClipRadius
         });
 
-        sm.uploadGeometry("player2");
+        sm.uploadGeometry(skin.shader);
         sm.draw();
     }
 
@@ -868,8 +886,11 @@ export class Renderer {
                     : player;
 
                 this.renderPlayer(renderPlayer, camera, skin);
-            } else if (skin.shader === "player2") {
-                this.renderPlayer2(player, camera, skin);
+            } else if (
+                skin.shader === "player2" ||
+                skin.shader === "player3"
+            ) {
+                this.renderPlayerHistory(player, camera, skin);
             } else {
                 throw new Error(`Unsupported player skin shader: ${skin.shader}`);
             }
@@ -931,12 +952,19 @@ export class Renderer {
         preview.Tail.y = y;
 
         if (skin.bounds.type === "tail-history") {
+            const previewTailSpread =
+                skin.previewTailSpread === undefined
+                    ? 1
+                    : skin.previewTailSpread;
+
             for (let i = 0; i < skin.bounds.pointCount; i++) {
                 const progress = i / (skin.bounds.pointCount - 1);
                 preview.tailPositions.x[i] =
-                    x - progress * preview.radius * 2.1;
+                    x - progress * preview.radius * 2.1 * previewTailSpread;
                 preview.tailPositions.y[i] =
-                    y + Math.sin(progress * Math.PI) * preview.radius * 0.45;
+                    y +
+                    Math.sin(progress * Math.PI) *
+                    preview.radius * 0.45 * previewTailSpread;
             }
         }
 

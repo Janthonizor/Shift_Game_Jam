@@ -110,10 +110,10 @@ void main() {
 
     float orbit_radius = u_checkpointRadius;
     float dot_radius = u_checkpointRadius * 0.05;
-    float outline_radius = orbit_radius - dot_radius * 1.4;
-    float outline_half_width = dot_radius * 0.25;
-    float outline_edge = max(fwidth(distance), 0.1);
-    float inner_outline = 0.5 * (
+    float outline_radius = orbit_radius - dot_radius * 1.5;
+    float outline_half_width = dot_radius * 0.6;
+    float outline_edge = max(fwidth(distance), 0.2);
+    float inner_outline = 0.6 * (
         1.0 - smoothstep(
             outline_half_width - outline_edge,
             outline_half_width + outline_edge,
@@ -182,7 +182,7 @@ void main() {
     );
 
     float dot_highlight = u_checkpointUnlocked ? dots : 0.0;
-    color = mix(color, vec3(0.4), dot_highlight );
+    color = mix(color, vec3(0.5), dot_highlight );
 
     outColor = vec4(color, shape_alpha);
 }

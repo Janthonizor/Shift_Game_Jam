@@ -27,8 +27,9 @@ export const Levels = [
 
         checkpoint_position: [1500, 350],
         checkpoint_radius: 300,
-        starTime: 2.9,
+        starTime: 2.4,
     },
+
     {
         name: "twoOrb",
         difficulty: 1,
@@ -56,7 +57,7 @@ export const Levels = [
 
         checkpoint_position: [1500, 1500],
         checkpoint_radius: 300,
-        starTime: 3.4,
+        starTime: 2.8,
     },
 
     {
@@ -86,7 +87,7 @@ export const Levels = [
 
         checkpoint_position: [1500, 1500],
         checkpoint_radius: 300,
-        starTime: 4.8,
+        starTime: 4.1,
     },
 
     {
@@ -117,7 +118,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 1600],
         checkpoint_radius: 300,
-        starTime: 4.7,
+        starTime: 4.1,
     },
 
     {
@@ -148,7 +149,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 1700],
         checkpoint_radius: 300,
-        starTime: 5.4,
+        starTime: 5.1,
     },
 
     {
@@ -179,7 +180,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 1700],
         checkpoint_radius: 300,
-        starTime: 4.7,
+        starTime: 4.4,
     },
 
     {
@@ -210,7 +211,7 @@ export const Levels = [
 
         checkpoint_position: [3200, 500],
         checkpoint_radius: 100,
-        starTime: 4.4,
+        starTime: 4.0,
     },
 
     {
@@ -242,8 +243,9 @@ export const Levels = [
 
         checkpoint_position: [2200, 700],
         checkpoint_radius: 200,
-        starTime: 7.2,
+        starTime: 6.9,
     },
+
     {
         bounds: [
             {
@@ -303,8 +305,9 @@ export const Levels = [
 
         checkpoint_position: [1800, 1800],
         checkpoint_radius: 120,
-        starTime: 4.8,
+        starTime: 4.5,
     },
+
     {
         bounds: [
             {
@@ -359,8 +362,9 @@ export const Levels = [
 
         checkpoint_position: [2750, 500],
         checkpoint_radius: 250,
-        starTime: 5.8,
+        starTime: 5.4,
     },
+
     {
         bounds: [
             {
@@ -385,7 +389,7 @@ export const Levels = [
 
             },
             {
-                x: 500,
+                x: 530,
                 y: 900,
                 width: 50,
                 height: 200,
@@ -423,9 +427,10 @@ export const Levels = [
         ],
 
         checkpoint_position: [1100, 100],
-        checkpoint_radius: 50,
-        starTime: 3.2,
+        checkpoint_radius: 60,
+        starTime: 2.7,
     },
+
     {
         bounds: [
             {
@@ -495,8 +500,9 @@ export const Levels = [
 
         checkpoint_position: [400, 900],
         checkpoint_radius: 100,
-        starTime: 5.0,
-    },    
+        starTime: 4.7,
+    }, 
+
     {
         bounds: [
             {
@@ -553,7 +559,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 400],
         checkpoint_radius: 100,
-        starTime: 5.9,
+        starTime: 5.5,
     },
 
 ];

@@ -1413,6 +1413,18 @@ export class Game {
                 this.levelResults.starCount
             );
 
+            const totalStars = Object.values(
+                this.saveManager.data.levelRecords
+            ).reduce((total, starCount) => total + starCount, 0);
+
+            if (totalStars >= 6) {
+                this.unlockPlayerSkin("player2");
+            }
+
+            if (totalStars >= 20) {
+                this.unlockPlayerSkin("player3");
+            }
+
             // Update progression.
             this.levelManager.completeLevel(levelId);
 
