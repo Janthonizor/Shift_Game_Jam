@@ -4,9 +4,9 @@ import { reflectVelocity } from "./BoundsCollisionManager.js";
 
 export class BoundTraversal {
 
-    constructor(collisionManager) {
+    constructor() {
 
-        this.collision = collisionManager;
+        this.collision = null;
 
         this.active = false;
 
@@ -27,6 +27,9 @@ export class BoundTraversal {
         this.handoffBlockedBound = null;
 
 }
+    setCollision(collision){
+        this.collision = collision;
+    }
     
     updateHandoffLock(player) {
 
@@ -217,6 +220,9 @@ export class BoundTraversal {
 
         const dt = Math.min(deltaTime, 1 / 30);
 
+        const previousX = player.x;
+        const previousY = player.y;
+
         const normal = this.collision.getNormal(player.x, player.y);
 
         if (!normal) return;
@@ -240,9 +246,45 @@ export class BoundTraversal {
 
         if (!position) return;
 
+        player.vx = (position.x - previousX) / dt;
+        player.vy = (position.y - previousY) / dt;
+
         player.x = position.x;
         player.y = position.y;
+    }
 
+    reset() {
+
+        // Clear active traversal.
+        this.active = false;
+
+        // Clear traversal motion.
+        this.speed = 0;
+        this.direction = 1;
+
+        // Clear incoming velocity.
+        this.incomingNormalSpeed = 0;
+        this.incomingTangentSpeed = 0;
+
+        // Reset initial contact vectors.
+        this.initialNormal.x = 0;
+        this.initialNormal.y = 0;
+
+        this.initialTangent.x = 0;
+        this.initialTangent.y = 0;
+
+        // Clear traversal configuration from the previous bound.
+        this.acceleration = 0;
+        this.maxSpeed = 0;
+        this.releaseSpeed = 0;
+
+        // Clear bound references.
+        if (this.boundsObject) {
+            this.boundsObject.active = false;
+        }
+
+        this.boundsObject = null;
+        this.handoffBlockedBound = null;
     }
 
 }

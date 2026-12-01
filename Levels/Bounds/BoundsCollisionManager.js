@@ -1,50 +1,70 @@
 import { BoundsBehavior } from "./BoundsBehavior.js";
 export class BoundCollisionManager {
 
-    constructor(bounds, {
-        iterations = 4,
-        tolerance = 0.01,
-        interactionRadius = 0
-    } = {}) {
+    constructor() {
 
-        this.bounds = bounds;
-
-        this.iterations = iterations;
-        this.tolerance = tolerance;
-        this.interactionRadius = interactionRadius;
+        this.bounds = null;
+        this.iterations = 1;
+        this.tolerance = 0;
+        this.interactionRadius = 0;
 
     }
 
+    setValues(bounds, {
+        iterations = 4,
+        tolerance = 0.01,
+        interactionRadius = 0
+    } = {}){
+        this.bounds = bounds;
+        this.iterations = iterations;
+        this.tolerance = tolerance;
+        this.interactionRadius = interactionRadius;
+    }
 
     // ====================================================
     // GET PHYSICAL DISTANCE
     // ====================================================
 
+
     getPhysical(x, y) {
 
-        let closest = null;
+        let closestDistance = Infinity;
+        let closestBound = null;
+        let closestNormalX = 0;
+        let closestNormalY = 0;
 
         for (const bound of this.bounds) {
 
-            const distance = this.getBoundDistance(x, y, bound);
+            const surface = bound.geometry.getSignedDistance(x, y);
 
-            if (!closest || distance < closest.distance) {
+            const direction = bound.external ? -1 : 1;
+            const distance = surface.distance * direction;
 
-                const normal = this.getBoundNormal(x, y, bound);
+            if (distance < closestDistance) {
 
-                closest = {
-                    distance,
-                    normal,
-                    boundsObject: bound
-                };
+                closestDistance = distance;
+                closestBound = bound;
+
+                closestNormalX = surface.normalX * direction;
+                closestNormalY = surface.normalY * direction;
 
             }
 
         }
 
-        return closest;
+        if (!closestBound) return null;
+
+        return {
+            distance: closestDistance,
+            normal: {
+                x: closestNormalX,
+                y: closestNormalY
+            },
+            boundsObject: closestBound
+        };
 
     }
+
 
 
     // ====================================================

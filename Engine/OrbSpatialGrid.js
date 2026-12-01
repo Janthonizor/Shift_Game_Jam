@@ -1,85 +1,63 @@
 
 export class OrbSpatialGrid {
 
-    constructor(cellSize = 256) {
+    constructor() {
 
-        this.cellSize = cellSize;
-        this.cells = new Map();
+        this.orbs = [];
 
-    }
-
-    getCellKey(x, y) {
-
-        const cellX = Math.floor(x / this.cellSize);
-        const cellY = Math.floor(y / this.cellSize);
-
-        return `${cellX},${cellY}`;
+        this.closestOrb = null;
+        this.closestOrbDistanceSquared = Infinity;
 
     }
 
     build(orbs) {
 
-        this.cells.clear();
-
-        for (const orb of orbs) {
-
-            const key = this.getCellKey(orb.x, orb.y);
-
-            if (!this.cells.has(key)) {
-                this.cells.set(key, []);
-            }
-
-            this.cells.get(key).push(orb);
-
-        }
+        this.orbs = orbs;
 
     }
 
-    getNearby(x, y, radius) {
+    getClosest(x, y, radius, excludedOrb = null) {
 
-        const nearby = [];
+        let closestOrb = null;
+        let closestDistanceSquared = radius * radius;
 
-        const minX = Math.floor((x - radius) / this.cellSize);
-        const maxX = Math.floor((x + radius) / this.cellSize);
+        let finalDx = 0;
+        let finalDy = 0;
 
-        const minY = Math.floor((y - radius) / this.cellSize);
-        const maxY = Math.floor((y + radius) / this.cellSize);
+        for (const orb of this.orbs) {
 
-        const radiusSquared = radius * radius;
+            if (orb === excludedOrb) continue;
 
-        for (let cy = minY; cy <= maxY; cy++) {
+            const dx = orb.x - x;
+            const dy = orb.y - y;
 
-            for (let cx = minX; cx <= maxX; cx++) {
+            const distanceSquared = dx * dx + dy * dy;
 
-                const key = `${cx},${cy}`;
-                const cell = this.cells.get(key);
+            if (distanceSquared < closestDistanceSquared) {
 
-                if (!cell) continue;
+                closestDistanceSquared = distanceSquared;
+                closestOrb = orb;
 
-                for (const orb of cell) {
-
-                    const dx = orb.x - x;
-                    const dy = orb.y - y;
-
-                    const distanceSquared = dx * dx + dy * dy;
-
-                    if (distanceSquared <= radiusSquared) {
-
-                        nearby.push({
-                            orb,
-                            distanceSquared
-                        });
-
-                    }
-
-                }
-
+                finalDx = dx;
+                finalDy = dy;
             }
-
         }
 
-        return nearby;
+        if (!closestOrb) {
+            this.closestOrb = null;
+            this.closestOrbDistanceSquared = Infinity;
+            return null;
+        }
 
+        this.closestOrb = closestOrb;
+        this.closestOrbDistanceSquared = closestDistanceSquared;
+
+        return {
+            orb: closestOrb,
+            distanceSquared: closestDistanceSquared,
+            dx: finalDx,
+            dy: finalDy
+        };
     }
 
 }

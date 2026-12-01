@@ -39,6 +39,8 @@ export function resizeFramebuffer(gl, canvas, target) {
 
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
+    
+
 
     const width = Math.round(rect.width * dpr);
     const height = Math.round(rect.height * dpr);
@@ -50,6 +52,8 @@ export function resizeFramebuffer(gl, canvas, target) {
     if (target.width === width && target.height === height) {
         return false;
     }
+    
+
 
     canvas.width = width;
     canvas.height = height;

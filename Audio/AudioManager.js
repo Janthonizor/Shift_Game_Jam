@@ -29,11 +29,24 @@ export class AudioManager {
         };
 
         this.sfxPresets = {
-            orbInteraction: 0.6,
-            checkpointContact: 0.8,
-            checkpointReached: 0.6,
-            buttonPress: 0.4
+            orbInteraction: 0.4,
+            checkpointContact: 0.6,
+            checkpointReached: 0.1,
+            buttonPress: 0.3
         };
+
+        // Shared sound-effect preset gains.
+        this.sfxPresetGains = new Map();
+
+        for (const [name, volume] of Object.entries(this.sfxPresets)) {
+
+            const gain = this.context.createGain();
+
+            gain.gain.value = volume;
+            gain.connect(this.sfxGain);
+
+            this.sfxPresetGains.set(name, gain);
+        }
 
         // Mute states
         this.musicMuted = false;
@@ -58,7 +71,7 @@ export class AudioManager {
                 "./SFX/drip4.mp3"
             ],
             checkpointContact: "./SFX/checkpointSplash.mp3",
-            checkpointReached: "./SFX/CheckpointReached.mp3",
+            checkpointReached: "./SFX/Ding2.mp3",
             buttonPress: [
                 "./SFX/MetallicClick.mp3",
                 "./SFX/SoftClick.mp3"
@@ -76,6 +89,19 @@ export class AudioManager {
 
         // Active sound effects
         this.activeSFX = new Set();
+
+        this.maxSFXVoices = 12;
+
+        this.sfxVoices = Array.from(
+            { length: this.maxSFXVoices },
+            () => ({
+                source: null,
+                gain: null,
+                active: false
+            })
+        );
+
+        this.nextVoiceIndex = 0;
     }
 
 
@@ -147,7 +173,7 @@ export class AudioManager {
     // BACKGROUND MUSIC
     // --------------------------------------------------
 
-    async playMusic(name, fadeDuration = 2.0, fadeInDuration = 2.0) {
+    playMusic(name, fadeDuration = 2.0, fadeInDuration = 2.0) {
 
         const buffers = this.musicBuffers.get(name);
 
@@ -269,39 +295,58 @@ export class AudioManager {
     // SOUND EFFECTS
     // --------------------------------------------------
 
-    async playSound(name, volume = 1.0, playbackRate = 1.0) {
+    playSound(name) {
 
         const buffers = this.sfxBuffers.get(name);
+        const presetGain = this.sfxPresetGains.get(name);
 
-        if (!buffers || buffers.length === 0) {
-            throw new Error(`Sound effect not loaded: ${name}`);
+        if (!buffers || buffers.length === 0 || !presetGain) {
+            return;
         }
 
-        // Randomly select a variation.
+        // FIFO voice selection.
+        const voice = this.sfxVoices[this.nextVoiceIndex];
+
+        this.nextVoiceIndex =
+            (this.nextVoiceIndex + 1) % this.maxSFXVoices;
+
+        // Stop the previous sound occupying this voice.
+        if (voice.source) {
+
+            voice.source.onended = null;
+
+            try {
+                voice.source.stop();
+            } catch {}
+
+            voice.source.disconnect();
+            this.activeSFX.delete(voice.source);
+        }
+
         const buffer = buffers[
             Math.floor(Math.random() * buffers.length)
         ];
 
         const source = this.context.createBufferSource();
+
         source.buffer = buffer;
-        source.playbackRate.value = playbackRate;
+        source.connect(presetGain);
 
-        const gain = this.context.createGain();
-        const preset = this.sfxPresets[name] ?? 1.0;
-
-        gain.gain.value = volume * preset;
-
-        source.connect(gain);
-        gain.connect(this.sfxGain);
+        voice.source = source;
+        voice.active = true;
 
         this.activeSFX.add(source);
 
         source.onended = () => {
 
             source.disconnect();
-            gain.disconnect();
 
             this.activeSFX.delete(source);
+
+            if (voice.source === source) {
+                voice.source = null;
+                voice.active = false;
+            }
         };
 
         source.start();
@@ -309,13 +354,25 @@ export class AudioManager {
 
     stopAllSFX() {
 
-        for (const source of this.activeSFX) {
-            source.stop();
+        for (const voice of this.sfxVoices) {
+
+            if (!voice.source) continue;
+
+            voice.source.onended = null;
+
+            try {
+                voice.source.stop();
+            } catch {}
+
+            voice.source.disconnect();
+
+            voice.source = null;
+            voice.active = false;
         }
 
         this.activeSFX.clear();
+        this.nextVoiceIndex = 0;
     }
-
 
     // --------------------------------------------------
     // VOLUME SETTINGS
@@ -405,7 +462,19 @@ export class AudioManager {
 
         if (!(name in this.sfxPresets)) return;
 
-        this.sfxPresets[name] = this.clamp(value);
+        value = this.clamp(value);
+
+        this.sfxPresets[name] = value;
+
+        const gain = this.sfxPresetGains.get(name);
+
+        if (gain) {
+            gain.gain.setTargetAtTime(
+                value,
+                this.context.currentTime,
+                0.01
+            );
+        }
     }
 
     // --------------------------------------------------
@@ -414,16 +483,35 @@ export class AudioManager {
 
     async resume() {
 
-        if (this.context.state === "suspended") {
-            await this.context.resume();
+        if (this.context.state === "running") return;
+
+        if (this.resumePromise) {
+            return this.resumePromise;
+        }
+
+        this.resumePromise = this.context.resume();
+
+        try {
+            await this.resumePromise;
+        } finally {
+            this.resumePromise = null;
         }
     }
 
-
     async suspend() {
 
-        if (this.context.state === "running") {
-            await this.context.suspend();
+        if (this.context.state !== "running") return;
+
+        if (this.suspendPromise) {
+            return this.suspendPromise;
+        }
+
+        this.suspendPromise = this.context.suspend();
+
+        try {
+            await this.suspendPromise;
+        } finally {
+            this.suspendPromise = null;
         }
     }
 
@@ -440,18 +528,18 @@ export class AudioManager {
 
     async destroy() {
 
-        // Prevent duplicate cleanup
+        // Prevent duplicate cleanup.
         if (this.destroyed) return;
         this.destroyed = true;
 
-        // Stop all music immediately
+        // Stop all music immediately.
         for (const track of this.activeMusic) {
 
             track.source.onended = null;
 
             try {
                 track.source.stop();
-            } catch (error) {}
+            } catch {}
 
             track.source.disconnect();
             track.gain.disconnect();
@@ -460,21 +548,17 @@ export class AudioManager {
         this.activeMusic.clear();
         this.currentMusic = null;
 
-        // Stop all sound effects
-        for (const source of this.activeSFX) {
+        // Stop all pooled sound effects.
+        this.stopAllSFX();
 
-            source.onended = null;
-
-            try {
-                source.stop();
-            } catch (error) {}
-
-            source.disconnect();
+        // Disconnect shared SFX preset gains.
+        for (const gain of this.sfxPresetGains.values()) {
+            gain.disconnect();
         }
 
-        this.activeSFX.clear();
+        this.sfxPresetGains.clear();
 
-        // Shut down the audio system
+        // Shut down the audio system.
         if (this.context.state !== "closed") {
             await this.context.close();
         }

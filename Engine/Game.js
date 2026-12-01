@@ -13,14 +13,12 @@ import { SettingsManager } from "./SettingsManager.js";
 import { SettingsInputManager } from "./SettingsInputManager.js";
 import { BoundCollisionManager } from "../Levels/Bounds/BoundsCollisionManager.js";
 import { BoundTraversal } from "../Levels/Bounds/BoundsTraversal.js";
-import { PerformanceDiagnostics } from "./PerformanceDiagnostics.js";
 
 
 export class Game {
 
     constructor(renderer) {
-        
-        this.diagnostics = new PerformanceDiagnostics();
+        this.new_level = false;
         this.input = {
             w: false,
             a: false,
@@ -136,6 +134,16 @@ export class Game {
         this.setMobileControls(
             this.settings.get("mobileControls")
         );
+        this.physics = new Physics();
+        this.boundCollision = new BoundCollisionManager();
+        this.boundTraversal = new BoundTraversal();
+
+        this.boundTraversal.setCollision(this.boundCollision);
+
+        this.physics.setBoundCollision(this.boundCollision);
+        this.physics.setBoundTraversal(this.boundTraversal);
+        this.orbGrid = new OrbSpatialGrid(256);
+        
 
 
         
@@ -147,18 +155,17 @@ export class Game {
         this.player = {
             x: null,
             y: null,
-            cameraTail: {
+            Tail: {
                 x: null,
                 y: null
             },
 
-            radius: 45,
+            radius: 50,
 
-            mass: 200,
-            moveForce: 10000,
-            drag: 45,
+            mass: 100,
+            drag: 10,
             bounciness: 0.9,
-            maxSpeed: 1300,
+            maxSpeed: 1000,
 
             vx: null,
             vy: null,
@@ -178,6 +185,10 @@ export class Game {
 
             rippleDistance: 0,
             showBorder: true,
+
+            closestOrb: null,
+            tail_follow_ratio: 0.15,
+            tail_follow_smoothing: 30.0,
         };
 
         this.camera = new Camera(
@@ -187,10 +198,6 @@ export class Game {
         this.camera.setNormalizedZoom(this.settings.get("gameZoom"));
         this.gameZoom = this.camera.zoom;
 
-        this.physics = null;
-
-        this.boundCollision = null;
-        this.boundTraversal = null;
 
         this.saveManager = new SaveManager();
 
@@ -218,10 +225,11 @@ export class Game {
 
         // No level is loaded until one is selected.
         this.level = null;
+        this.levelId = null;
 
         this.orbGrid = null;
 
-        this.nearbyOrbs = [];
+
 
 
 
@@ -234,11 +242,17 @@ export class Game {
         this.running = false;
 
         document.addEventListener("visibilitychange", () => {
+
+            this.lastFrameTime = null;
+
             if (document.hidden) {
+                this.clearGameplayInput();
                 this.audio.suspend();
-            } else {
-                this.audio.resume();
+                return;
             }
+
+            this.audio.resume();
+
         });
 
         window.addEventListener("pagehide", () => {
@@ -254,16 +268,6 @@ export class Game {
         });
         const canvas = document.querySelector("canvas");
 
-        canvas.addEventListener("contextmenu", e => {
-            e.preventDefault();
-        });
-        canvas.addEventListener("selectstart", e => {
-            e.preventDefault();
-        });
-
-        canvas.addEventListener("dragstart", e => {
-            e.preventDefault();
-        });
         canvas.addEventListener("dblclick",(event) => {
             event.preventDefault();
 
@@ -442,10 +446,7 @@ export class Game {
                 if (nextLevelId !== null) {
                     this.startLevel(nextLevelId);
                 }
-
-                else {
-                    //start from beginning
-                }
+                
 
                 break;
             }
@@ -522,13 +523,7 @@ export class Game {
 
     playSFX(sound) {
 
-        const masterVolume = this.settings.get("masterVolume");
-        const sfxVolume = this.settings.get("sfxVolume");
-        const finalVolume =
-            masterVolume *
-            sfxVolume;
-
-        this.audio.playSound(sound, finalVolume);
+        this.audio.playSound(sound);
 
     }
 
@@ -685,24 +680,16 @@ export class Game {
                 break;
 
             case GameState.PLAYING:
-                if (this.stateManager.previous === GameState.PAUSED){
-                    this.camera.set_target_position(
-                        this.player.cameraTail.x,
-                        this.player.cameraTail.y
-                    )
-                }
-                else{
-                    this.camera.set_position(
-                        this.player.cameraTail.x,
-                        this.player.cameraTail.y
-                    );
 
-                    this.camera.set_target_position(
-                        this.player.cameraTail.x,
-                        this.player.cameraTail.y
-                    );
-                    
-                }
+                this.camera.set_target_position(
+                    this.player.x - this.player.vx * this.camera.look_behind,
+                    this.player.y - this.player.vy * this.camera.look_behind
+                )
+                this.camera.set_position(
+                    this.player.x - this.player.vx * this.camera.look_behind,
+                    this.player.y - this.player.vy * this.camera.look_behind
+                );
+
                 this.camera.zoom = this.gameZoom;
 
                 this.audio.playMusic("gameplay", 1.5);
@@ -716,16 +703,15 @@ export class Game {
                     )
                 }
                 else{
-                    this.camera.set_position(
-                        this.player.cameraTail.x,
-                        this.player.cameraTail.y
-                    );
-
                     this.camera.set_target_position(
-                        this.player.cameraTail.x,
-                        this.player.cameraTail.y
+                        this.player.x - this.player.vx * this.camera.look_behind,
+                        this.player.y - this.player.vy * this.camera.look_behind
+                    )
+                    this.camera.set_position(
+                        this.player.x - this.player.vx * this.camera.look_behind,
+                        this.player.y - this.player.vy * this.camera.look_behind
                     );
-                    
+                        
                 }
                 this.camera.zoom = this.gameZoom;
 
@@ -765,41 +751,45 @@ export class Game {
 
         this.levelResults = null;
 
-    } 
-
+    }
 
     startLevel(levelId) {
 
         if (!this.levelManager.isUnlocked(levelId)) {
             return;
         }
-
         const level = this.levelManager.createLevel(levelId);
 
         if (!level) return;
 
         this.level = level;
+        this.new_level = true;
 
-        this.boundCollision = new BoundCollisionManager(
+        this.physics.reset(level);
+
+        this.boundCollision.setValues(
             this.level.bounds,
             {
+                iterations: 2,
                 interactionRadius: 40
             }
         );
 
-        this.boundTraversal = new BoundTraversal(
-            this.boundCollision
-        );
+
+        this.physics.setBoundCollision(this.boundCollision);
+
+        this.boundTraversal.setCollision(this.boundCollision);
+
+        this.physics.setBoundTraversal(this.boundTraversal);
+        
 
         this.resetLevelTracker();
 
         this.levelManager.setCurrentLevel(levelId);
         this.selectedLevelId = levelId;
 
-        this.physics = new Physics(
-            this.boundCollision,
-            this.boundTraversal
-        );
+        this.physics.reset();
+
         this.checkpointRotation = 0
         this.rippleManager.clear();
 
@@ -818,8 +808,9 @@ export class Game {
         this.player.x = start.position.x;
         this.player.y = start.position.y;
 
-        this.player.cameraTail.x = this.player.x;
-        this.player.cameraTail.y = this.player.y;
+        this.player.Tail.x = this.player.x;
+        this.player.Tail.y = this.player.y;
+        this.player.tailFollow =   
 
         this.player.vx = start.speed.x;
         this.player.vy = start.speed.y;
@@ -842,8 +833,7 @@ export class Game {
         this.physics.engagedOrb = null;
 
         // Reset nearby orb tracking
-        this.nearbyOrbs = [];
-        this.updateValidOrbs();
+        this.updateClosestOrb();
 
         // Reset camera
         this.camera.set_position(
@@ -872,14 +862,16 @@ export class Game {
         await this.audio.load().catch(error => {
             console.error("Audio loading failed:", error);
         });
+        await this.renderer.registerShaders();
         this.initializeAudio();
         this.changeState(GameState.MAIN_MENU);
-        this.diagnostics.set_enabled(false);
         this.running = true;
         this.lastFrameTime = null;
 
+
         requestAnimationFrame(this.loop);
     }
+
 
     loop = (timestamp) => {
 
@@ -890,126 +882,172 @@ export class Game {
             requestAnimationFrame(this.loop);
             return;
         }
-        
-        this.diagnostics.beginFrame(timestamp);
+
+        const frameStart = performance.now();
 
         const elapsed = timestamp - this.lastFrameTime;
         this.lastFrameTime = timestamp;
 
         const dt = elapsed / 1000;
 
-        this.updateFPS(dt);
+        const timings = {};
+
+        // Measure individual sections.
+        const measure = (name, callback) => {
+
+            const start = performance.now();
+
+            callback();
+
+            timings[name] = performance.now() - start;
+        };
+
+        measure("updateFPS", () => {
+            this.updateFPS(dt);
+        });
 
         if (this.stateManager.isPlaying) {
 
-            let t = this.diagnostics.begin("Ripple Update");
-            this.rippleManager.update(dt);
-            this.diagnostics.end("Ripple Update", t);
+            measure("rippleManager.update", () => {
+                this.rippleManager.update(dt);
+            });
 
-            t = this.diagnostics.begin("Game Update");
-            this.update(dt);
-            this.diagnostics.end("Game Update", t);
+            measure("update", () => {
+                this.update(dt);
+            });
+
         }
 
         if (this.stateManager.current === GameState.LEVEL_COMPLETED) {
-            this.starAnimationTimer += dt;
+
+            measure("starAnimationTimer", () => {
+                this.starAnimationTimer += dt;
+            });
+
         }
 
-        let t = this.diagnostics.begin("Camera Update");
-        this.updateCamera(dt);
-        this.diagnostics.end("Camera Update", t);
+        measure("updateCamera", () => {
+            this.updateCamera(dt);
+        });
 
         if (this.stateManager.current === GameState.SETTINGS) {
 
-            t = this.diagnostics.begin("Settings Input");
+            measure("updateSettingsTransition", () => {
+                this.updateSettingsTransition(dt);
+            });
 
-            this.settingsInput.updateHover(
-                this.settingsInput.mousePosition
-            );
-
-            this.updateSettingsTransition(dt);
-
-            this.diagnostics.end("Settings Input", t);
         }
 
-        t = this.diagnostics.begin("Renderer");
+        measure("renderer.render", () => {
+            this.renderer.render(this);
+        });
 
-        this.renderer.render(this);
+        this.new_level = false;
 
-        this.diagnostics.end("Renderer", t);
+        // Total JavaScript execution time.
+        timings.total = performance.now() - frameStart;
 
-        this.diagnostics.endFrame();
+        // Log sections exceeding the threshold.
+        const threshold = 8.0;
+
+        const slowSections = Object.entries(timings)
+            .filter(([name, time]) =>
+                time >= threshold
+            );
+
+        if (timings.total >= threshold || timings["renderer.render"] >= threshold) {
+
+            console.warn(
+                `[SLOW FRAME] ${timings.total.toFixed(2)} ms`,
+                Object.fromEntries(
+                    Object.entries(timings).map(([name, time]) => [
+                        name,
+                        `${time.toFixed(3)} ms`
+                    ])
+                )
+            );
+
+        }
 
         requestAnimationFrame(this.loop);
     };
 
-    updateValidOrbs() {
 
-        this.nearbyOrbs = this.orbGrid.getNearby(
+    updateClosestOrb() {
+
+        const previous = this.player.closestOrb;
+
+        const closest = this.orbGrid.getClosest(
             this.player.x,
             this.player.y,
-            this.player.orbRange
+            this.player.orbRange,
+            this.player.engagedOrb
         );
 
+        if (previous && previous.orb !== closest?.orb) {
+            previous.orb.inRange = false;
+        }
+
+        this.player.closestOrb = closest;
+
+        if (closest) {
+            closest.orb.inRange = true;
+        }
+
+        if (this.player.engagedOrb) {
+            this.player.engagedOrb.inRange = true;
+        }
     }
 
     updateOrbInteractions(dt) {
 
-        const speed = Math.hypot(
-            this.player.vx,
-            this.player.vy
-        );
+        const player = this.player;
 
-        for (const orb of this.level.orbs) {
-            orb.inRange = false;
-            orb.alignment = 0;
+        if (player.engagedOrb) {
+            this.updateOrbInteraction(player.engagedOrb, player.x, player.y, dt);
         }
 
-        let activeOrb = this.physics.engagedOrb;
+        const closest = player.closestOrb;
 
-        if (activeOrb === null) {
-
-            let closestDistanceSq = Infinity;
-
-            for (const entry of this.nearbyOrbs) {
-
-                const dx = this.player.x - entry.orb.x;
-                const dy = this.player.y - entry.orb.y;
-
-                const distanceSq = dx * dx + dy * dy;
-
-                if (distanceSq < closestDistanceSq) {
-                    closestDistanceSq = distanceSq;
-                    activeOrb = entry.orb;
-                }
-
-            }
-
+        if (closest && closest.orb !== player.engagedOrb) {
+            this.updateOrbInteraction(
+                closest.orb,
+                player.x,
+                player.y,
+                dt,
+                closest.dx,
+                closest.dy,
+                closest.distanceSquared
+            );
         }
+    }
 
-        if (activeOrb === null) return;
 
-        const dx = this.player.x - activeOrb.x;
-        const dy = this.player.y - activeOrb.y;
+    updateOrbInteraction(orb, playerX, playerY, dt, dx, dy, distanceSquared) {
 
-        const distance = Math.hypot(dx, dy);
+        dx ??= orb.x - playerX;
+        dy ??= orb.y - playerY;
 
-        if (distance < 0.001) return;
+        distanceSquared ??= dx * dx + dy * dy;
 
-        activeOrb.inRange = true;
+        if (distanceSquared < 0.000001) return;
+
+        const distance = Math.sqrt(distanceSquared);
+        const player = this.player;
+
+        const speed = Math.hypot(player.vx, player.vy);
 
         const tangentialVelocity =
-            this.player.vx * -dy / distance +
-            this.player.vy * dx / distance;
+            player.vx * -dy / distance +
+            player.vy * dx / distance;
 
-        activeOrb.alignment = speed > 0.001
+        orb.alignment = speed > 0.001
             ? Math.abs(tangentialVelocity) / speed
             : 0;
 
-        const angularVelocity = tangentialVelocity / distance;
+        orb.spinAngle -= (tangentialVelocity / distance) * dt;
 
-        activeOrb.spinAngle += angularVelocity * dt;
-
+        orb.inRange = true;
     }
 
     updateCamera(dt) {
@@ -1021,24 +1059,12 @@ export class Game {
 
         if (this.stateManager.current === GameState.PLAYING) {
 
-            const desiredTailX =
-                this.player.x - this.player.vx * this.camera.lookBehind;
-
-            const desiredTailY =
-                this.player.y - this.player.vy * this.camera.lookBehind;
-
-            const alpha = 1 - Math.exp(-this.camera.smoothing * dt);
-
-            this.player.cameraTail.x +=
-                (desiredTailX - this.player.cameraTail.x) * alpha;
-
-            this.player.cameraTail.y +=
-                (desiredTailY - this.player.cameraTail.y) * alpha;
-
-            this.camera.set_position(
-                this.player.cameraTail.x,
-                this.player.cameraTail.y
-            );
+            this.camera.set_target_position(
+                this.player.x - this.player.vx * this.camera.look_behind,
+                this.player.y - this.player.vy * this.camera.look_behind
+            )
+               
+            this.camera.move_toward_target_position(dt, 10.0 );
 
             //this.camera.move_toward_target_position(dt);
         } else if (this.stateManager.current === GameState.MAIN_MENU) {
@@ -1163,9 +1189,7 @@ export class Game {
             this.levelTimer += dt;
         }
 
-        let t = this.diagnostics.begin("Orb Grid Query");
-        this.updateValidOrbs();
-        this.diagnostics.end("Orb Grid Query", t);
+
 
         const eventPosition = {
             x: this.player.x,
@@ -1174,32 +1198,19 @@ export class Game {
 
         const previousEngagedOrb = this.physics.engagedOrb;
 
-        t = this.diagnostics.begin("Physics Update");
-
-        const previousX = this.player.x;
-        const previousY = this.player.y;
 
         const checkpointReached = this.physics.update(
             this.player,
             this.input,
-            this.nearbyOrbs,
             dt,
             this.checkpointPosition,
             this.checkpointRadius,
-            this.level.orbs.every(orb => orb.engagedOnce),
+            this.level.orbs.every(orb => orb.interactionCount > 0),
             this.audio
         );
 
-        const movementX = this.player.x - previousX;
-        const movementY = this.player.y - previousY;
 
-        this.diagnostics.player = {
-            movement: Math.hypot(movementX, movementY),
-            velocity: Math.hypot(this.player.vx, this.player.vy),
-            dt
-        };
 
-        this.diagnostics.end("Physics Update", t);
 
 
 
@@ -1209,16 +1220,25 @@ export class Game {
         // Orb captured.
         if (previousEngagedOrb === null && currentEngagedOrb !== null) {
             this.rippleManager.create(eventPosition);
-            this.playSFX("orbInteraction");
+            this.audio.playSound("orbInteraction");
         }
 
         // Orb released.
-        else if (previousEngagedOrb !== null && currentEngagedOrb === null) {
+        if (previousEngagedOrb !== null && currentEngagedOrb === null) {
             this.rippleManager.create(eventPosition);
-            this.playSFX("orbInteraction");
+            this.audio.playSound("orbInteraction");
         }
 
-        this.updateValidOrbs();
+        if (this.physics.boundInteractionSignal) {
+
+            this.rippleManager.create(
+                this.physics.boundInteractionPosition
+            );
+
+            this.audio.playSound("orbInteraction");
+        }
+
+        this.updateClosestOrb();
         this.updateOrbInteractions(dt);
 
         this.updateCheckpointRotation();
@@ -1228,7 +1248,7 @@ export class Game {
         if (checkpointEntered) {
 
             this.rippleManager.create(eventPosition);
-            this.playSFX("checkpointContact");
+            this.audio.playSound("checkpointContact");
 
             if (this.levelResults === null) {
                 this.levelResults = this.calculateLevelResults();

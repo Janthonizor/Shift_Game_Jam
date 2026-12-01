@@ -9,6 +9,11 @@ export class GameplayButtons {
         this.shiftButtonId = "bottomRight";
         this.onShiftPress = null;
         this.onShiftRelease = null;
+        this.canvasRect = null;
+        this.canvasScaleX = 1;
+        this.canvasScaleY = 1;
+
+        this.updateCanvasRect();
 
         this.buttons = {
 
@@ -75,6 +80,7 @@ export class GameplayButtons {
             x: this.canvas.width / 2,
             y: this.canvas.height / 2
         };
+
 
         this.updateLayout();
 
@@ -169,7 +175,11 @@ export class GameplayButtons {
 
             for (const button of Object.values(this.buttons)) {
 
-                if (!button.enabled || !button.hovered) continue;
+                if (
+                    !button.enabled || 
+                    !button.hovered ||
+                    !this.isInsideRegion(this.mouse.x, this.mouse.y, button.id)
+                ) continue;
 
                 const action = this.getButtonAction(button);
 
@@ -205,23 +215,42 @@ export class GameplayButtons {
 
     }
 
-
     updateMousePosition(event) {
 
-        const rect = this.canvas.getBoundingClientRect();
+        const rect = this.canvasRect;
 
         this.mouse.x =
-            (event.clientX - rect.left) *
-            (this.canvas.width / rect.width);
+            (event.clientX - rect.left) * this.canvasScaleX;
 
         this.mouse.y =
-            (event.clientY - rect.top) *
-            (this.canvas.height / rect.height);
+            (event.clientY - rect.top) * this.canvasScaleY;
 
         this.updateHover();
 
     }
 
+    handleButtonClick() {
+
+        for (const button of Object.values(this.buttons)) {
+
+            if (!button.enabled) continue;
+
+            if (!this.isInsideRegion(
+                this.mouse.x,
+                this.mouse.y,
+                button.id
+            )) continue;
+
+            const action = this.getButtonAction(button);
+
+            if (action === "shift") break;
+
+            this.onButtonClick?.(button.id, action);
+
+            break;
+        }
+    }
+    
     getButtonAction(button) {
         return button.action;
     }
@@ -346,5 +375,17 @@ export class GameplayButtons {
 
     }
 
+
+    
+    updateCanvasRect() {
+
+        const rect = this.canvas.getBoundingClientRect();
+
+        this.canvasRect = rect;
+
+        this.canvasScaleX = this.canvas.width / rect.width;
+        this.canvasScaleY = this.canvas.height / rect.height;
+
+    }
 }
 

@@ -8,9 +8,8 @@ export class SettingsInputManager {
         this.activeSlider = null;
         this.dragging = false;
         this.activeSettingSliderIndex = -1;
-        this.mousePosition = null;
         this.activePointerId = null;
-        this.sliderInteractionWidth = 50;
+        this.sliderInteractionWidth = 100;
 
         this.setupInput();
     }
@@ -21,7 +20,6 @@ export class SettingsInputManager {
 
             if (!this.isSettingsOpen()) return;
 
-            // Ignore secondary mouse buttons.
             if (event.pointerType === "mouse" && event.button !== 0) {
                 return;
             }
@@ -29,8 +27,6 @@ export class SettingsInputManager {
             event.preventDefault();
 
             const mouse = this.getMousePosition(event);
-
-            this.mousePosition = mouse;
 
             // Check toggles first.
             const toggle = this.getToggleAt(mouse);
@@ -51,7 +47,6 @@ export class SettingsInputManager {
                 this.game.activeSettingSliderIndex =
                     this.game.settingsOrder.indexOf(this.activeSlider);
 
-                // Keep receiving pointer events outside the canvas.
                 this.canvas.setPointerCapture(event.pointerId);
 
                 this.updateSlider(mouse);
@@ -61,8 +56,6 @@ export class SettingsInputManager {
         window.addEventListener("pointermove", (event) => {
 
             const mouse = this.getMousePosition(event);
-
-            this.mousePosition = mouse;
 
             if (
                 this.dragging &&
@@ -105,7 +98,6 @@ export class SettingsInputManager {
 
             const mouse = this.getMousePosition(event);
 
-            this.mousePosition = mouse;
             this.updateHover(mouse);
         });
     }
@@ -117,7 +109,7 @@ export class SettingsInputManager {
         this.activePointerId = null;
 
         this.game.activeSettingSliderIndex = -1;
-}
+    }
 
     isSettingsOpen() {
         return this.game.stateManager.is("SETTINGS");
@@ -143,47 +135,22 @@ export class SettingsInputManager {
 
         for (const [setting, toggle] of Object.entries(toggles)) {
 
+            const projection = camera.getProjectionScale(
+                toggle.position[0],
+                toggle.position[1]
+            );
+
             const center = camera.worldToScreen(
                 toggle.position[0],
                 toggle.position[1]
             );
 
-            const halfWidth = toggle.size * 0.75;
-            const halfHeight = toggle.size * 0.35;
-
-            const left = camera.worldToScreen(
-                toggle.position[0] - halfWidth,
-                toggle.position[1]
-            );
-
-            const right = camera.worldToScreen(
-                toggle.position[0] + halfWidth,
-                toggle.position[1]
-            );
-
-            const top = camera.worldToScreen(
-                toggle.position[0],
-                toggle.position[1] - halfHeight
-            );
-
-            const bottom = camera.worldToScreen(
-                toggle.position[0],
-                toggle.position[1] + halfHeight
-            );
-
-            const screenWidth = Math.hypot(
-                right.x - left.x,
-                right.y - left.y
-            );
-
-            const screenHeight = Math.hypot(
-                bottom.x - top.x,
-                bottom.y - top.y
-            );
+            const halfWidth = toggle.size * 0.75 * projection.tangential;
+            const halfHeight = toggle.size * 0.35 * projection.radial;
 
             if (
-                Math.abs(mouse.x - center.x) <= screenWidth * 0.5 &&
-                Math.abs(mouse.y - center.y) <= screenHeight * 0.5
+                Math.abs(mouse.x - center.x) <= halfWidth &&
+                Math.abs(mouse.y - center.y) <= halfHeight
             ) {
                 return setting;
             }
@@ -199,16 +166,9 @@ export class SettingsInputManager {
 
         for (const [setting, slider] of Object.entries(sliders)) {
 
-            const halfLength = slider.length * 0.5;
-
-            const top = camera.worldToScreen(
+            const projection = camera.getProjectionScale(
                 slider.position[0],
-                slider.position[1] - halfLength
-            );
-
-            const bottom = camera.worldToScreen(
-                slider.position[0],
-                slider.position[1] + halfLength
+                slider.position[1]
             );
 
             const center = camera.worldToScreen(
@@ -216,14 +176,11 @@ export class SettingsInputManager {
                 slider.position[1]
             );
 
-            const screenLength = Math.hypot(
-                bottom.x - top.x,
-                bottom.y - top.y
-            );
+            const screenLength = slider.length * projection.radial;
 
             const interactionWidth = Math.max(
                 this.sliderInteractionWidth,
-                this.game.sliderThickness
+                this.game.sliderThickness * projection.tangential
             );
 
             if (
@@ -245,59 +202,30 @@ export class SettingsInputManager {
 
         if (!slider) return;
 
-        const halfLength = slider.length * 0.5;
-        const halfThickness = this.game.sliderThickness * 0.5;
-
-        const top = this.game.camera.worldToScreen(
+        const projection = this.game.camera.getProjectionScale(
             slider.position[0],
-            slider.position[1] - halfLength
-        );
-
-        const bottom = this.game.camera.worldToScreen(
-            slider.position[0],
-            slider.position[1] + halfLength
-        );
-
-        const left = this.game.camera.worldToScreen(
-            slider.position[0] - halfThickness,
             slider.position[1]
         );
 
-        const right = this.game.camera.worldToScreen(
-            slider.position[0] + halfThickness,
+        const screenLength = slider.length * projection.radial;
+
+        const center = this.game.camera.worldToScreen(
+            slider.position[0],
             slider.position[1]
         );
 
-        const screenLength = Math.hypot(
-            bottom.x - top.x,
-            bottom.y - top.y
-        );
+        const halfLength = screenLength * 0.5;
 
-        const screenWidth = Math.hypot(
-            right.x - left.x,
-            right.y - left.y
-        );
+        const top = center.y - halfLength;
+        const bottom = center.y + halfLength;
 
-        // Match the handle radius used in the shader.
-        const handleRadius = Math.max(
-            screenWidth * 0.55,
-            14.0
-        );
-
-        // Keep the handle center inside the slider endpoints.
-        const usableLength = Math.max(
-            screenLength - handleRadius * 2,
-            0.001
-        );
+        const usableLength = Math.max(bottom - top, 0.001);
 
         const value = Math.max(
             0,
             Math.min(
                 1,
-                1 - (
-                    (mouse.y - top.y - handleRadius) /
-                    usableLength
-                )
+                1 - (mouse.y - top) / usableLength
             )
         );
 
@@ -314,12 +242,7 @@ export class SettingsInputManager {
     }
 
     updateHover(mouse) {
-        if (!mouse) {
-            this.game.hoveredSettingSliderIndex = -1;
-            return;
-        }
 
-        // No hover interaction while the camera is moving.
         if (
             !this.isSettingsOpen() ||
             this.game.settingsCameraMoving
@@ -330,13 +253,9 @@ export class SettingsInputManager {
 
         const hoveredSlider = this.getSliderAt(mouse);
 
-        if (hoveredSlider === null) {
-            this.game.hoveredSettingSliderIndex = -1;
-            return;
-        }
-
         this.game.hoveredSettingSliderIndex =
-            this.game.settingsOrder.indexOf(hoveredSlider);
-        //console.log(this.game.hoveredSettingSliderIndex);
+            hoveredSlider === null
+                ? -1
+                : this.game.settingsOrder.indexOf(hoveredSlider);
     }
 }

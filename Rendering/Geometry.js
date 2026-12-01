@@ -1,7 +1,7 @@
 export function calculateTangentPoints(player) {
 
-    const dx = player.cameraTail.x - player.x;
-    const dy = player.cameraTail.y - player.y;
+    const dx = player.Tail.x - player.x;
+    const dy = player.Tail.y - player.y;
 
     const distance = Math.hypot(dx, dy);
 
@@ -77,20 +77,6 @@ export function createQuadVertices(bounds, oldVertices) {
 }
 
 
-export function createFullscreenQuad() {
-
-    return new Float32Array([
-
-        -1,  1,  0, 1,
-            1,  1,  1, 1,
-        -1, -1,  0, 0,
-
-        -1, -1,  0, 0,
-            1,  1,  1, 1,
-            1, -1,  1, 0
-
-    ]);
-}
 
 
 export function calculateButtonCircleRadius(

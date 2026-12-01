@@ -459,42 +459,38 @@ void main() {
     // SLIDERS
     // ====================================================
 
-    // Draw every slider outline.
     for (int i = 0; i < u_sliderCount; i++) {
 
         vec2 worldPosition = u_sliderPositions[i];
 
-        float halfLength = u_sliderLengths[i] * 0.5;
-        float halfWidth = u_sliderThickness * 0.5;
-
         float radialScale = getRadialScale(worldPosition);
 
-        // Project slider center and endpoints.
+        // Project slider center.
         vec2 center = projectWorld(worldPosition);
 
-        vec2 top = projectWorld(
-            worldPosition + vec2(0.0, -halfLength)
-        );
-
-        vec2 bottom = projectWorld(
-            worldPosition + vec2(0.0, halfLength)
-        );
-
-        // Calculate projected dimensions.
-        float screenLength = length(bottom - top);
+        // Scale dimensions linearly in screen space.
+        float screenLength = u_sliderLengths[i] * radialScale;
         float screenWidth = u_sliderThickness * radialScale;
 
-        vec2 halfSize = vec2(
-            screenWidth * 0.5,
-            screenLength * 0.5
+        float halfLength = screenLength * 0.5;
+
+
+        // ------------------------------------------------
+        // SLIDER OUTLINE
+        // ------------------------------------------------
+
+        float outlineRadius = screenWidth * 0.5;
+
+        vec2 outlineHalfSize = vec2(
+            outlineRadius,
+            halfLength + outlineRadius
         );
 
-        // Slider outline.
         float outline = drawRoundedBoxOutline(
             screenPosition,
             center,
-            halfSize,
-            min(halfSize.x, halfSize.y),
+            outlineHalfSize,
+            outlineRadius,
             OUTLINE_THICKNESS,
             EDGE_SOFTNESS
         );
@@ -510,129 +506,162 @@ void main() {
 
             float value = clamp(u_sliderValues[i], 0.0, 1.0);
 
-            float handleRadius = screenWidth * 0.55;
+            float handleRadius = screenWidth * 0.25;
 
-            // Handle travel direction.
-            vec2 direction = normalize(bottom - top);
+            // Logical endpoints in screen space.
+            vec2 top = center + vec2(0.0, -halfLength);
+            vec2 bottom = center + vec2(0.0, halfLength);
 
-            // Inset endpoints to keep the handle inside the slider.
-            vec2 handleTop = top + direction * handleRadius;
-            vec2 handleBottom = bottom - direction * handleRadius;
+            vec2 handlePosition = mix(bottom, top, value);
 
-            vec2 handlePosition = mix(
-                handleBottom,
-                handleTop,
-                value
-            );
+            vec2 handleCenter = (bottom + handlePosition) * 0.5;
 
-            float handleDistance = length(
-                screenPosition - handlePosition
-            );
+            float handleLength = length(handlePosition - bottom);
 
-            // Outer glow.
-            float glow = 1.0 - smoothstep(
+            vec2 handleHalfSize = vec2(
                 handleRadius,
-                handleRadius + screenWidth * 0.2,
-                handleDistance
+                handleLength * 0.5 + handleRadius
             );
 
-            // Handle boundary.
-            float handle = softEdge(
-                handleDistance - handleRadius,
-                3.0
+            float handle = drawRoundedBox(
+                screenPosition,
+                handleCenter,
+                handleHalfSize,
+                handleRadius,
+                EDGE_SOFTNESS
             );
 
-            // Radial handle gradient.
+            // Signed distance to the rounded handle.
+            vec2 q = abs(screenPosition - handleCenter)
+                - (handleHalfSize - handleRadius);
+
+            float handleDistance = length(max(q, 0.0))
+                + min(max(q.x, q.y), 0.0)
+                - handleRadius;
+
+            // Gradient follows the rounded-box shape.
             float gradient = clamp(
-                handleDistance / handleRadius,
+                1.0 - abs(handleDistance) / handleRadius,
                 0.0,
                 1.0
             );
 
             vec3 handleColor = mix(
-                vec3(0.85),
-                vec3(0.30),
+                vec3(0.35),
+                vec3(0.9),
                 gradient
             );
 
-            color = mix(
-                color,
-                vec3(0.45),
-                glow * 0.35
-            );
-
-            color = mix(
-                color,
-                handleColor,
-                handle
-            );
+            color = mix(color, handleColor, handle);
         }
     }
-
 
     // ====================================================
     // TOGGLES
     // ====================================================
 
-    // Draw every toggle track and outline.
-    // Only the selected toggle gets a knob.
-
     for (int i = 0; i < u_toggleCount; i++) {
 
         vec2 worldPosition = u_togglePositions[i];
 
+        float radialScale = getRadialScale(worldPosition);
+
         float value = clamp(u_toggleValues[i], 0.0, 1.0);
 
         float size = u_toggleSizes[i];
-        float scale = getRadialScale(worldPosition);
 
         vec2 center = projectWorld(worldPosition);
 
-        vec2 halfSize = size * scale * vec2(0.75, 0.35);
-        float knobRadius = size * scale * 0.25;
-
-        // Toggle track.
-        float track = drawToggleTrack(
-            screenPosition,
-            center,
-            halfSize
+        vec2 halfSize = size * vec2(
+            0.85 * radialScale,0.35 * radialScale
         );
 
-        // Toggle outline.
+
+        // ------------------------------------------------
+        // TOGGLE OUTLINE
+        // ------------------------------------------------
+
+        float outlineRadius = halfSize.y;
+        
+        float knobRadius = outlineRadius * 0.5;
+
+        float outlineHalfLength = halfSize.x - outlineRadius / 2.0;
+
+        vec2 outlineHalfSize = vec2(
+            outlineHalfLength,
+            outlineRadius
+        );
+
         float outline = drawRoundedBoxOutline(
             screenPosition,
             center,
-            halfSize,
-            halfSize.y,
+            outlineHalfSize,
+            outlineRadius,
             OUTLINE_THICKNESS,
             EDGE_SOFTNESS
         );
 
-        color = mix(color, vec3(0.30), track);
+
         color = mix(color, vec3(0.85), outline);
 
 
         // ------------------------------------------------
-        // SELECTED TOGGLE KNOB
+        // SELECTED TOGGLE FILL
         // ------------------------------------------------
 
         if (u_selectedSetting == u_sliderCount + i) {
 
-            float travel = halfSize.x - knobRadius;
+            float travel = halfSize.x - knobRadius - outlineRadius;
 
-            vec2 knobPosition = center + vec2(
+            // Logical centerline endpoints.
+            vec2 start = center + vec2(-travel, 0.0);
+
+            vec2 end = center + vec2(
                 mix(-travel, travel, value),
                 0.0
             );
 
-            float knob = drawToggleKnob(
-                screenPosition,
-                knobPosition,
+            // Capsule geometry derived from endpoint centers.
+            vec2 fillCenter = (start + end) * 0.5;
+
+            float fillLength = length(end - start);
+
+            vec2 fillHalfSize = vec2(
+                fillLength * 0.5 + knobRadius,
                 knobRadius
             );
 
-            color = mix(color, vec3(0.90), knob);
+            float fill = drawRoundedBox(
+                screenPosition,
+                fillCenter,
+                fillHalfSize,
+                knobRadius,
+                EDGE_SOFTNESS
+            );
+
+            // Same SDF-shaped brightness gradient as slider handle.
+            vec2 q = abs(screenPosition - fillCenter)
+                - (fillHalfSize - knobRadius);
+
+            float fillDistance = length(max(q, 0.0))
+                + min(max(q.x, q.y), 0.0)
+                - knobRadius;
+
+            float gradient = clamp(
+                1.0 - abs(fillDistance) / knobRadius,
+                0.0,
+                1.0
+            );
+
+            vec3 fillColor = mix(
+                vec3(0.35),
+                vec3(0.9),
+                gradient
+            );
+
+            color = mix(color, fillColor, fill);
         }
+        
     }
 
 

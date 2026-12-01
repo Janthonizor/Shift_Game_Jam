@@ -9,8 +9,8 @@ export class Camera {
         this.targetX = 0;
         this.targetY = 0;
 
-        this.smoothing = 10;
-        this.lookBehind = 0.15;
+        this.smoothing = 15;
+        this.look_behind = 0.20
 
         this.zoom = 1.0;
         this.minZoom = 0.5;

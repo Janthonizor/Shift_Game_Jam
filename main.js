@@ -9,3 +9,5 @@ const renderer = new Renderer(canvas);
 const game = new Game(renderer);
 
 game.start().catch(console.error);
+
+

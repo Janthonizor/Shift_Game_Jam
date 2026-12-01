@@ -106,43 +106,15 @@ export function uploadShaderSettings(gl, settings, shader) {
     }
 }
 
-
-export function uploadUniforms(gl, program, values) {
-
-    gl.useProgram(program.program);
-
-    for (const [name, value] of Object.entries(values)) {
-
-        const uniform = program.uniforms[name];
-
-        if (!uniform || uniform.location === null) continue;
-
-        const uploadFunction = gl[`uniform${uniform.type}`];
-
-        if (typeof uploadFunction !== "function") {
-            throw new Error(
-                `Invalid uniform type "${uniform.type}" for "${name}".`
-            );
-        }
-
-        uploadFunction.call(
-            gl,
-            uniform.location,
-            value
-        );
-
-    }
-}
-
-export function createShaderVAO(gl, shader, vertexBuffer) {
+export function createShaderVAO(gl, attributes, vertexBuffer) {
 
     const vao = gl.createVertexArray();
 
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
 
-    const position = shader.attributes.a_position;
-    const texCoord = shader.attributes.a_texCoord;
+    const position = attributes.a_position;
+    const texCoord = attributes.a_texCoord;
 
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(
@@ -166,5 +138,77 @@ export function createShaderVAO(gl, shader, vertexBuffer) {
 
     gl.bindVertexArray(null);
 
-    shader.vao = vao;
+    return vao;
 }
+
+export function createInstancedShaderVAO(
+    gl,
+    attributes,
+    vertexBuffer,
+    instanceBuffer,
+    instanceAttributes
+) {
+
+    const vao = gl.createVertexArray();
+
+    gl.bindVertexArray(vao);
+
+    // Standard vertex attributes
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+
+    const position = attributes.a_position;
+    const texCoord = attributes.a_texCoord;
+
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(
+        position,
+        2,
+        gl.FLOAT,
+        false,
+        16,
+        0
+    );
+
+    gl.enableVertexAttribArray(texCoord);
+    gl.vertexAttribPointer(
+        texCoord,
+        2,
+        gl.FLOAT,
+        false,
+        16,
+        8
+    );
+
+    // Instance attributes
+    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+
+    const stride = instanceAttributes.stride * Float32Array.BYTES_PER_ELEMENT;
+
+    for (const [name, size, offset] of instanceAttributes.attributes) {
+
+        const location = attributes[name];
+
+        if (location === undefined || location < 0) {
+            throw new Error(`Missing instance attribute: ${name}`);
+        }
+
+        gl.enableVertexAttribArray(location);
+
+        gl.vertexAttribPointer(
+            location,
+            size,
+            gl.FLOAT,
+            false,
+            stride,
+            offset * Float32Array.BYTES_PER_ELEMENT
+        );
+
+        gl.vertexAttribDivisor(location, 1);
+    }
+
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+    return vao;
+}
+

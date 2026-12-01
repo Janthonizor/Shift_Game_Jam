@@ -23,7 +23,7 @@ uniform float u_rippleFrequencies[8];
 uniform float u_rippleWidth[8];
 uniform float u_rippleDurations[8];
 
-#define MAX_BOUNDS 16
+#define MAX_BOUNDS 32
 
 uniform int u_boundCount;
 uniform vec2 u_boundPositions[MAX_BOUNDS];

@@ -2,7 +2,8 @@ import { BoundsBehavior } from "./Bounds/BoundsBehavior.js";
 export const Levels = [
 
     {
-
+        name: "oneOrb",
+        difficulty: 1,
         bounds: [
             {
                 x: 1000,
@@ -26,10 +27,11 @@ export const Levels = [
 
         checkpoint_position: [1500, 350],
         checkpoint_radius: 300,
-        starTime: 2.8,
+        starTime: 2.9,
     },
-
     {
+        name: "twoOrb",
+        difficulty: 1,
         bounds: [
             {
                 x: 1000,
@@ -54,11 +56,11 @@ export const Levels = [
 
         checkpoint_position: [1500, 1500],
         checkpoint_radius: 300,
-        starTime: 3.3,
+        starTime: 3.4,
     },
 
     {
-
+        name: "threeOrb",
         bounds: [
             {
                 x: 1000,
@@ -84,10 +86,11 @@ export const Levels = [
 
         checkpoint_position: [1500, 1500],
         checkpoint_radius: 300,
-        starTime: 4.4,
+        starTime: 4.8,
     },
 
     {
+        name: "fourOrb",
         bounds: [
             {
                 x: 1000,
@@ -114,7 +117,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 1600],
         checkpoint_radius: 300,
-        starTime: 4.6,
+        starTime: 4.7,
     },
 
     {
@@ -145,7 +148,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 1700],
         checkpoint_radius: 300,
-        starTime: 5.3,
+        starTime: 5.4,
     },
 
     {
@@ -176,7 +179,7 @@ export const Levels = [
 
         checkpoint_position: [1700, 1700],
         checkpoint_radius: 300,
-        starTime: 4.6,
+        starTime: 4.7,
     },
 
     {
@@ -186,7 +189,7 @@ export const Levels = [
                 y: 500,
                 width: 3300,
                 height: 1000,
-                edge_radius: 100,
+                edge_radius: 0,
                 external: true,
                 behavior: BoundsBehavior.REFLECT
             }
@@ -207,7 +210,7 @@ export const Levels = [
 
         checkpoint_position: [3200, 500],
         checkpoint_radius: 100,
-        starTime: 4.3,
+        starTime: 4.4,
     },
 
     {
@@ -239,7 +242,7 @@ export const Levels = [
 
         checkpoint_position: [2200, 700],
         checkpoint_radius: 200,
-        starTime: 7.1,
+        starTime: 7.2,
     },
     {
         bounds: [
@@ -253,7 +256,7 @@ export const Levels = [
                 behavior: BoundsBehavior.REFLECT
             },
             {
-                x: 1400,
+                x: 1420,
                 y: 1600,
                 width: 300,
                 height: 600,
@@ -276,7 +279,7 @@ export const Levels = [
             },
             {
                 x: 2000,
-                y: 1800,
+                y: 1700,
                 width: 0,
                 height: 500,
                 edge_radius: 80,
@@ -300,7 +303,7 @@ export const Levels = [
 
         checkpoint_position: [1800, 1800],
         checkpoint_radius: 120,
-        starTime: 5.2,
+        starTime: 4.8,
     },
     {
         bounds: [
@@ -356,7 +359,7 @@ export const Levels = [
 
         checkpoint_position: [2750, 500],
         checkpoint_radius: 250,
-        starTime: 5.7,
+        starTime: 5.8,
     },
     {
         bounds: [
@@ -421,7 +424,7 @@ export const Levels = [
 
         checkpoint_position: [1100, 100],
         checkpoint_radius: 50,
-        starTime: 3.0,
+        starTime: 3.2,
     },
     {
         bounds: [
@@ -492,7 +495,65 @@ export const Levels = [
 
         checkpoint_position: [400, 900],
         checkpoint_radius: 100,
-        starTime: 4.8,
+        starTime: 5.0,
+    },    
+    {
+        bounds: [
+            {
+                x: 1500,
+                y: 1000,
+                width: 2400,
+                height: 1400,
+                edge_radius: 300,
+                external: true,
+                behavior: BoundsBehavior.REFLECT
+            },
+            {
+                x: 1500,
+                y: 600,
+                width: 800,
+                height: 0,
+                edge_radius: 50,
+                angle: to_radians(-50),
+                external: false,
+                behavior: BoundsBehavior.CAPTURE
+            },
+            {
+                x: 1100,
+                y: 800,
+                width: 0,
+                height: 500,
+                edge_radius: 50,
+                angle: 0.0,
+                external: false,
+                behavior: BoundsBehavior.REFLECT
+            },
+
+            
+            
+            
+            
+            
+        ],
+
+        start: {
+            position: { x: 200, y: 1700 },
+            speed: { x: 800 , y: 0 }
+        },
+
+        orbs: [
+            { x: 800, y: 1400, radius: 80 },
+            { x: 600, y: 400, radius: 80 },
+            { x: 2000, y: 1400, radius: 80}
+            
+            
+            
+
+        ],
+
+        checkpoint_position: [1700, 400],
+        checkpoint_radius: 100,
+        starTime: 5.9,
     },
 
 ];

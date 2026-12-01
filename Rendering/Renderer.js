@@ -1,520 +1,172 @@
 import { ditheringSettings } from "./Dithering.js";
+import { createBackgroundShaderConfig } from "./ShaderConfig/BackgroundShaderConfig.js";
+import { createOrbShaderConfig } from "./ShaderConfig/OrbShaderConfig.js";
+import { createCheckpointShaderConfig } from "./ShaderConfig/CheckpointShaderConfig.js";
+import { createFilamentShaderConfig } from "./ShaderConfig/FilamentShaderConfig.js";
+import { createPlayerShaderConfig } from "./ShaderConfig/PlayerShaderConfig.js";
+import { createGameplayButtonsShaderConfig } from "./ShaderConfig/ButtonsShaderConfig.js";
+import { createMainMenuShaderConfig } from "./ShaderConfig/MainMenuShaderConfig.js";
+import { createLevelCompletedShaderConfig } from "./ShaderConfig/LevelCompletedShaderConfig.js";
+import { createSettingsShaderConfig } from "./ShaderConfig/SettingsShaderConfig.js";
+import { createResultsPreviewShaderConfig } from "./ShaderConfig/ResultsPreviewShaderConfig.js";
+import { createDitheringShaderConfig } from "./ShaderConfig/DitherShaderConfig.js";
 
-import {
-    createFramebuffer,
-    resizeFramebuffer,
-    beginScene
-} from "./Framebuffer.js";
 
 import {
     calculateTangentPoints,
-    createQuadVertices,
-    createFullscreenQuad
+
 } from "./Geometry.js";
 
-import {
-    loadShader,
-    createProgram,
-    uploadShaderSettings,
-    uploadUniforms,
-    createShaderVAO
-} from "./Shader.js";
+
+import{
+    ShaderManager
+} from "./ShaderManager.js"
 
 
-const [
-    vertexShaderSource,
-    ditheringVertexShaderSource,
-    ditheringShaderSource,
-    backgroundShaderSource,
-    playerShaderSource,
-    orbShaderSource,
-    checkpointShaderSource,
-    filamentShaderSource,
-    gameplayButtonsShaderSource,
-    mainMenuShaderSource,
-    levelCompletedShaderSource,
-    settingsShaderSource,
-    resultsPreviewShaderSource,
-] = await Promise.all([
-    loadShader(new URL("./Shaders/vertex.vert", import.meta.url)),
-    loadShader(new URL("./Shaders/dithering.vert", import.meta.url)),
-    loadShader(new URL("./Shaders/dithering.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/background.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/player.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/orb.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/checkpoint.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/filament.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/gameplayButtons.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/mainMenu.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/levelCompleted.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/settings.frag", import.meta.url)),
-    loadShader(new URL("./Shaders/resultsPreview.frag", import.meta.url)),
-]);
 
 export class Renderer {
 
 
     constructor(canvas) {
 
-        this.ditherObject = ditheringSettings;
+        
 
         this.canvas = canvas;
 
         this.gl = canvas.getContext("webgl2");
 
+        
         if (!this.gl) {
             throw new Error("WebGL 2 initialization failed.");
         }
 
         const gl = this.gl;
 
+        // quad vertex storage
+        this.fullscreenVertices = new Float32Array(24);
+        this.ditherVertices = new Float32Array(24);
+
+        this.orbVertices = new Float32Array(24);
+        
+        this.checkpointVertices = new Float32Array(24);
+        this.filamentVertices = new Float32Array(24);
+
+        this.playerVertices = new Float32Array(24);
+
+
+        this.orbquadVertices = new Float32Array([
+            -0.5, -0.5, 0, 0,
+            0.5, -0.5, 1, 0,
+            -0.5,  0.5, 0, 1,
+
+            -0.5,  0.5, 0, 1,
+            0.5, -0.5, 1, 0,
+            0.5,  0.5, 1, 1
+        ]);
+
+        
+        this.shaderManager = new ShaderManager(gl, canvas);
+        this.shaderManager.createFramebuffer(canvas);
+
+
+
+        this.updateFullscreenQuad();
+        this.updateDitheringQuad();
+
+
+        // fullscreen vertex buffer
         this.vertexBuffer = gl.createBuffer();
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
 
         gl.bufferData(
             gl.ARRAY_BUFFER,
-            24 * Float32Array.BYTES_PER_ELEMENT,
+            this.fullscreenVertices,
             gl.DYNAMIC_DRAW
         );
-   
-        
-        this.programs = [
-            this.ditheringProgram = createProgram(
-                gl,
-                ditheringVertexShaderSource,
-                ditheringShaderSource
-            ),
 
-            this.backgroundProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                backgroundShaderSource
-            ),
+        //orb quad buffer
 
-            this.playerProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                playerShaderSource
-            ),
+        this.orbQuadBuffer = gl.createBuffer();
 
-            this.orbProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                orbShaderSource
-            ),
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.orbQuadBuffer);
 
-            this.checkpointProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                checkpointShaderSource
-            ),
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            this.orbquadVertices,
+            gl.STATIC_DRAW
+        );
 
-            this.filamentProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                filamentShaderSource
-            ),
+        //orb instance buffer
 
-            this.gameplayButtonsProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                gameplayButtonsShaderSource
-            ),
+        this.orbInstanceCapacity = 64;
+        this.orbInstanceData = new Float32Array(
+            this.orbInstanceCapacity * 6
+        );
 
-            this.mainMenuProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                mainMenuShaderSource
-            ),
+        this.orbInstanceBuffer = gl.createBuffer();
 
-            this.levelCompletedProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                levelCompletedShaderSource
-            ),
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.orbInstanceBuffer);
 
-            this.settingsProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                settingsShaderSource
-            ),
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            this.orbInstanceData.byteLength,
+            gl.DYNAMIC_DRAW
+        );
 
-            this.resultsPreviewProgram = createProgram(
-                gl,
-                vertexShaderSource,
-                resultsPreviewShaderSource
-            )
-        ]
-        this.programSettings = [   
-            this.ditheringSettings = {
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
 
-                uniforms: {
-                    u_texture: {
-                        type: "1i"
-                    },
-
-                    u_ditheringEnabled: {
-                        type: "1i"
-                    },
-
-                    "u_bayerMatrix[0]": {
-                        type: "1fv",
-                        value: new Float32Array(
-                            this.ditherObject.bayerMatrix
-                        )
-                    },
-
-                    "u_backgroundPalette[0]": {
-                        type: "3fv",
-                        value: new Float32Array(
-                            this.ditherObject.backgroundPalette
-                                .flat()
-                                .map(value => value / 255)
-                        )
-                    },
-
-                    "u_foregroundPalette[0]": {
-                        type: "3fv",
-                        value: new Float32Array(
-                            this.ditherObject.foregroundPalette
-                                .flat()
-                                .map(value => value / 255)
-                        )
-                    },
-
-                    u_cutoffStrength: {
-                        type: "1f",
-                        value: this.ditherObject.cutoffStrength
-                    },
-
-                    u_ditherScale: {
-                        type: "1f"
-                    },
-                    u_resolution: {
-                        type: "2fv"
-                    }
-                }
-            },
-
-            this.backgroundSettings = {
-
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:           { type: "2fv" },
-
-                    u_cameraPosition:       { type: "2fv" },
-                    u_zoom:                 { type: "1f" },
-                    u_compression:          { type: "1f" },
-                    u_viewRadius:           { type: "1f" },
-
-                    u_gridSize:             { type: "1f" },
-
-                    u_rippleCount:          { type: "1i" },
-
-                    "u_ripplePositions[0]":   { type: "2fv" },
-                    "u_rippleAges[0]":       { type: "1fv" },
-                    "u_rippleSpeeds[0]":     { type: "1fv" },
-                    "u_rippleAmplitudes[0]": { type: "1fv" },
-                    "u_rippleFrequencies[0]":{ type: "1fv" },
-                    "u_rippleDurations[0]":  { type: "1fv" },
-                    "u_rippleWidth[0]":      { type: "1fv" },
-
-                    u_boundCount:            { type: "1i" },
-
-                    "u_boundPositions[0]":   { type: "2fv" },
-                    "u_boundSizes[0]":       { type: "2fv" },
-                    "u_boundRadii[0]":       { type: "1fv" },
-                    "u_boundAngles[0]":      { type: "1fv" },
-                    "u_boundExternal[0]":    { type: "1iv" },
-                    "u_boundBehavior[0]":    { type: "1iv" } 
-                }
-            },
-
-            this.playerSettings = {
-
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:       { type: "2fv" },
-
-                    u_cameraPosition:   { type: "2fv" },
-                    u_playerPosition:   { type: "2fv" },
-
-                    u_tailA:            { type: "2fv" },
-                    u_tailB:            { type: "2fv" },
-                    u_tailC:            { type: "2fv" },
-
-                    u_zoom:             { type: "1f" },
-                    u_compression:      { type: "1f" },
-                    u_viewRadius:       { type: "1f" },
-
-                    u_playerRadius:     { type: "1f" },
-                    u_rippleDistance:   { type: "1f" },
-
-                    u_hasTail:          { type: "1i" }
-                }
-            },
-
-            this.orbSettings = {
-
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:      { type: "2fv" },
-                    u_size:            { type: "2fv" },
-                    u_color:           { type: "4fv" },
-                    u_time:            { type: "1f" },
-                    u_zoom:            { type: "1f" },
-                    u_active:          { type: "1i" },
-                    u_alignment:       { type: "1f" },
-                    u_spinAngle:       { type: "1f" },
-                    u_screenPosition:  { type: "2fv" },
-                    u_screenCenter:    { type: "2fv" },
-                    u_orbPosition:     { type: "2fv" },
-
-                    u_cameraPosition:  { type: "2fv" },
-
-                    u_viewRadius:      { type: "1f" },
-                    u_compression:     { type: "1f" },
-                    u_orbRadius:       { type: "1f" },
-                    u_interactionCount:{ type: "1i" },
-                }
-            },
-
-            this.checkpointSettings = {
-
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:          { type: "2fv" },
-                    u_size:                { type: "2fv" },
-                    u_color:               { type: "4fv" },
-
-                    u_screenPosition:      { type: "2fv" },
-                    u_cameraPosition:      { type: "2fv" },
-                    u_checkpointPosition:  { type: "2fv" },
-
-                    u_viewRadius:          { type: "1f"  },
-                    u_compression:         { type: "1f"  },
-                    u_zoom:                { type: "1f"  },
-                    u_checkpointRadius:    { type: "1f"  },
-
-                    u_playerDistance:      { type: "1f"  },
-                    u_time:                { type: "1f"  },
-                    u_rotation:            { type: "1f"  },
-                    u_screenCenter:        { type: "2fv" },
-                    u_checkpointUnlocked:  { type: "1i"  },
-                }
-            },
-
-            this.filamentSettings = {
-
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:       { type: "2fv" },
-                    u_size:             { type: "2fv" },
-
-                    u_playerPosition:   { type: "2fv" },
-                    u_orbPosition:      { type: "2fv" },
-
-                    u_cameraPosition:   { type: "2fv" },
-                    u_zoom:             { type: "1f" },
-                    u_compression:      { type: "1f" },
-                    u_viewRadius:       { type: "1f" },
-                    
-                    u_time:             { type: "1f" },
-                    u_color:            { type: "4fv" }
-                }
-            },
-
-            this.gameplayButtonsSettings = {
-
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:           { type: "2fv" },
-                    u_center:               { type: "2fv" },
-
-                    u_boundaryRadius:       { type: "1f" },
-                    u_horizontalOffset:     { type: "1f" },
-                    u_verticalOffset:       { type: "1f" },
-
-                    u_iconCircleRadius:     { type: "1f" },
-
-                    "u_enabled[0]":         { type: "1iv" },
-                    "u_hovered[0]":         { type: "1iv" },
-                    "u_pressed[0]":         { type: "1iv" },
-                    "u_icons[0]":           { type: "1iv" },
-
-                    "u_iconPositions[0]":   { type: "2fv" }
-                }
-
-            },
-
-            this.mainMenuSettings = {
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:       { type: "2fv" },
-                    u_levelCount:       { type: "1i" },
-                    u_levelUnlocked:    { type: "1iv" },
-                    u_levelCompleted:   { type: "1iv" },
-                    u_levelRecord:      { type: "1iv" },
-
-                    u_cameraPosition:   { type: "2fv" },
-                    u_zoom:             { type: "1f" },
-                    u_compression:      { type: "1f" },
-                    u_viewRadius:       { type: "1f" },
-
-                    u_levelSpacing:     { type: "1f" }
-                }
-            },
-
-            this.levelCompletedSettings = {
-                attributes: ["a_position", "a_texCoord"],
-                uniforms: {
-                    u_resolution: { type: "2fv" },
-
-                    u_starAnimationTimer: { type: "1f" },
-
-                    u_completionStar: { type: "1f" },
-                    u_orbMasteryStar: { type: "1f" },
-                    u_speedStar: { type: "1f" }
-                }
-            },
-
-            this.settingsShaderSettings = {
-                attributes: [
-                    "a_position",
-                    "a_texCoord"
-                ],
-
-                uniforms: {
-                    u_resolution:       { type: "2fv" },
-
-                    u_cameraPosition:   { type: "2fv" },
-                    u_zoom:             { type: "1f" },
-                    u_compression:      { type: "1f" },
-                    u_viewRadius:       { type: "1f" },
-
-                    // Sliders
-                    u_sliderCount:      { type: "1i" },
-                    "u_sliderPositions[0]": { type: "2fv" },
-                    "u_sliderValues[0]":    { type: "1fv" },
-                    "u_sliderLengths[0]":   { type: "1fv" },
-                    u_sliderThickness:      { type: "1f" },
-
-                    // Toggles
-                    u_toggleCount:      { type: "1i" },
-                    "u_togglePositions[0]": { type: "2fv" },
-                    "u_toggleValues[0]":    { type: "1fv" },
-                    "u_toggleSizes[0]":     { type: "1fv" },
-
-                    // Selection and interaction
-                    u_selectedSetting:  { type: "1i" },
-                    u_iconOpacity:      { type: "1f" },
-                    u_hoveredSlider:    { type: "1i" }
-                }
-            },
-
-            this.resultsPreviewSettings = {
-                attributes: ["a_position", "a_texCoord"],
-                uniforms: {
-                    u_resolution: { type: "2fv" },
-                    u_viewRadius: { type: "1f" },
-                    u_timerProgress: { type: "1f" },
-                    u_completionStarState: { type: "1i" },
-                    u_orbMasteryStarState: { type: "1i" },
-                    u_speedStarState: { type: "1i" }
-                }
-            },
-        ]
-
-        if (this.programs.length!== this.programSettings.length){
-            throw("Program and Settings Mismatch")
-        }
-
-
-        for (let i = 0; i < this.programs.length; i++){
-            uploadShaderSettings(
-                gl,
-                this.programSettings[i],
-                this.programs[i]
-            )
-        }
-
-        
-        for (const program of this.programs) {
-            createShaderVAO(gl, program, this.vertexBuffer);
-        }
-
-
+  
         this.ditheringEnabled = true;
 
-        this.framebuffer = createFramebuffer(gl, canvas);
+        this.ditherObject = ditheringSettings;
 
-        this.sceneTexture = this.framebuffer.texture;
-        
+        this.ditheringUniforms = {
+            u_texture: 0,
+            u_ditheringEnabled: 1,
+            u_ditherScale: 1.0,
 
+            u_resolution: new Float32Array(2),
 
-        // shader vertices
+            "u_bayerMatrix[0]": new Float32Array(
+                this.ditherObject.bayerMatrix
+            ),
 
-        this.fullscreenVertices = new Float32Array(24);
-        this.ditherVertices = new Float32Array(24);
+            "u_backgroundPalette[0]": new Float32Array(
+                this.ditherObject.backgroundPalette
+                    .flat()
+                    .map(value => value / 255)
+            ),
 
-        this.orbVertices = new Float32Array(24);
-        this.checkpointVertices = new Float32Array(24);
+            "u_foregroundPalette[0]": new Float32Array(
+                this.ditherObject.foregroundPalette
+                    .flat()
+                    .map(value => value / 255)
+            ),
 
-
-
-
-        createQuadVertices({
-            left: -1,
-            top: -1,
-            right: 1,
-            bottom: 1
-        }, this.fullscreenVertices);
-
-        createQuadVertices({
-            left: -1,
-            top: -1,
-            right: 1,
-            bottom: 1
-        }, this.ditherVertices);
+            u_cutoffStrength: this.ditherObject.cutoffStrength
+        };
 
 
+        this.fullscreenResolution = new Float32Array(2);
+        this.frameCameraPosition = new Float32Array(2);
+        this.frameCenterPosition = new Float32Array(2);
+        this.framePlayerPosition = new Float32Array(2);
+        this.frameActiveOrbPosition = new Float32Array(2);
 
         //player uniforms
+
         this.tailPoints = null;
+        this.playerBounds = {
+            left:0,
+            top: 0,
+            right: 0,
+            bottom: 0
+        };
+        this.playerPadding = 80;
+
+        
 
 
         //orb uniforms/ construction variables
@@ -530,27 +182,23 @@ export class Renderer {
                 y: 0.0
             }
         }
-
         this.orbBoundAngle = 0.0;
-
         this.orbBoundWorldPosition = {
             x: 0.0,
             y: 0.0
         }
-
         this.orbScreenPosition = {
             x: 0.0,
             y: 0.0
         }
-
         this.orbBoundSegments = 12;
+        this.orbPadding = 30;
 
-        this.orbBoundPadding = 20;
+
 
 
         //checkpoint uniforms
         this.checkpointRotation = 0;
-
         this.checkpointBounds = {
             left: Infinity,
             right: -Infinity,
@@ -563,31 +211,37 @@ export class Renderer {
                 y: 0
             }
         };
-
         this.checkpointBoundAngle = 0;
-
         this.checkpointBoundWorldPosition = {
             x: 0,
             y: 0
         };
-
         this.checkpointScreenPosition = {
             x: 0,
             y: 0
         };
+        this.checkpointSegments = 12;
 
-        this.checkpointSegments = 24;
+        this.checkpointUniforms = {
+            u_resolution: new Float32Array(2),
+            u_size: new Float32Array(2),
+            u_color: new Float32Array([1, 1, 1, 1]),
+            u_screenPosition: new Float32Array(2),
+            u_cameraPosition: new Float32Array(2),
+            u_screenCenter: new Float32Array(2)
+        };
+        
+        this.checkpointPadding = 30;
 
-        this.checkpointPadding = 20;
 
 
-        //filament uniforms
-
+        
         // Background uniforms
 
         this.maxBounds = 32;
-
+        this.rippleCount = 8;
         this.rippleVariables = {
+            rippleCount: 8,
             ripplePositions: new Float32Array(16),
             rippleAges: new Float32Array(8),
             rippleSpeeds: new Float32Array(8),
@@ -596,23 +250,24 @@ export class Renderer {
             rippleDurations: new Float32Array(8),
             rippleWidths: new Float32Array(8),
         };
-
         this.boundVariables = {
             boundPositions: new Float32Array(this.maxBounds * 2),
             boundSizes: new Float32Array(this.maxBounds * 2),
             boundRadii: new Float32Array(this.maxBounds),
             boundAngles: new Float32Array(this.maxBounds),
             boundExternal: new Int32Array(this.maxBounds),
-            boundBehavior: new Int32Array(this.maxBounds),
+            boundBehavior: new Int32Array(this.maxBounds)
         };
 
-        this.backgroundResolution = new Float32Array(2);
-        this.backgroundCameraPosition = new Float32Array(2);
-        this.backgroundQuadBounds = {
+        // filament
+        this.filamentPadding = 80;
+        this.filamentBounds = {
             left: 0,
-            top: 0,
             right: 0,
-            bottom: 0
+            top: 0,
+            bottom: 0,
+            width: 0,
+            height: 0
         };
 
 
@@ -625,13 +280,10 @@ export class Renderer {
             u_positions: new Float32Array(8),
         }
 
-        
         //menu uniforms
-        this.levelUnlocked = new Int32Array(32);
-        this.levelCompleted = new Int32Array(32);
-        this.levelRecord = new Int32Array(32);
-
-        //level complete uniforms
+        this.levelUnlocked = new Float32Array(32);
+        this.levelCompleted = new Float32Array(32);
+        this.levelRecord = new Float32Array(32);
 
         //settings uniforms
         this.sliderPositions = new Float32Array(16);
@@ -641,105 +293,243 @@ export class Renderer {
         this.togglePositions = new Float32Array(16);
         this.toggleValues = new Float32Array(8);
         this.toggleSizes = new Float32Array(8);
-    }
+        //
+        this.resultsPreviewUniforms = {
+            u_timerProgress: 0,
+            u_completionStarState: 0,
+            u_orbMasteryStarState: 0,
+            u_speedStarState: 0
+        };
 
 
-    renderQuad(shader, vertices) {
-
-        const gl = this.gl;
-
-        gl.useProgram(shader.program);
-        gl.bindVertexArray(shader.vao);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-
-        gl.bufferSubData(
-            gl.ARRAY_BUFFER,
-            0,
-            vertices
-        );
-
-        gl.drawArrays(
-            gl.TRIANGLES,
-            0,
-            6
-        );
-    }
-
-    renderDithering() {
-
-        this.gl.bindFramebuffer(
-            this.gl.FRAMEBUFFER,
-            null
-        );
-
-        this.gl.viewport(
-            0,
-            0,
-            this.gl.drawingBufferWidth,
-            this.gl.drawingBufferHeight
-        );
-
-        this.gl.disable(this.gl.BLEND);
-
-        this.gl.clearColor(0, 0, 0, 1);
-
-        this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-
-
-
-        this.gl.activeTexture(this.gl.TEXTURE0);
-
-        this.gl.bindTexture(
-            this.gl.TEXTURE_2D,
-            this.sceneTexture
-        );
- 
-        uploadUniforms(this.gl, this.ditheringProgram, {
-
-            u_texture: 0,
-
-            u_ditheringEnabled: this.ditheringEnabled ? 1 : 0,
-
-            u_ditherScale: 1.0,
-
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ]
-
-        });
-
-
-        this.renderQuad(this.ditheringProgram, this.ditherVertices);
 
     }
 
-    renderBackground(camera = null, ripples = [], bounds = []) {
+    async registerShaders() {
 
-        const gl = this.gl;
-        const shader = this.backgroundProgram;
+        const vertex = new URL("./Shaders/vertex.vert", import.meta.url);
 
+        await this.shaderManager.register(
+            "dithering",
+            createDitheringShaderConfig(
+                new URL("./Shaders/dithering.vert", import.meta.url),
+                new URL("./Shaders/dithering.frag", import.meta.url),
+                this.vertexBuffer,
+                this.ditherVertices
+            )
+        );
 
-        this.backgroundQuadBounds.right = gl.drawingBufferWidth;
-        this.backgroundQuadBounds.bottom = gl.drawingBufferHeight;
+        await this.shaderManager.register(
+            "background",
+            createBackgroundShaderConfig(
+                vertex,
+                new URL("./Shaders/background.frag", import.meta.url),
+                this.vertexBuffer,
+                this.fullscreenVertices
+            )
+        );
 
-        createQuadVertices(
-            this.backgroundQuadBounds,
+        await this.shaderManager.register(
+            "orb",
+            createOrbShaderConfig(
+                new URL("./Shaders/orb.vert", import.meta.url),
+                new URL("./Shaders/orb.frag", import.meta.url),
+                this.orbQuadBuffer,
+                this.orbInstanceBuffer
+            )
+        );
+
+        await this.shaderManager.register(
+            "checkpoint",
+            createCheckpointShaderConfig(
+                vertex,
+                new URL("./Shaders/checkpoint.frag", import.meta.url),
+                this.vertexBuffer,
+                this.checkpointVertices
+            )
+        );
+        await this.shaderManager.register(
+            "filament",
+            createFilamentShaderConfig(
+                vertex,
+                new URL("./Shaders/filament.frag", import.meta.url),
+                this.vertexBuffer,
+                this.filamentVertices
+            )
+        );
+        await this.shaderManager.register(
+            "player",
+            createPlayerShaderConfig(
+                vertex,
+                new URL("./Shaders/player.frag", import.meta.url),
+                this.vertexBuffer,
+                this.playerVertices
+            )
+        );
+
+        await this.shaderManager.register(
+            "gameplayButtons",
+            createGameplayButtonsShaderConfig(
+                vertex,
+                new URL("./Shaders/gameplayButtons.frag", import.meta.url),
+                this.vertexBuffer,
+                this.fullscreenVertices
+            )
+        );
+
+        await this.shaderManager.register(
+            "mainMenu",
+            createMainMenuShaderConfig(
+                vertex,
+                new URL("./Shaders/mainMenu.frag", import.meta.url),
+                this.vertexBuffer,
+                this.fullscreenVertices
+            )
+        );
+
+        await this.shaderManager.register(
+            "levelCompleted",
+            createLevelCompletedShaderConfig(
+                vertex,
+                new URL("./Shaders/levelCompleted.frag", import.meta.url),
+                this.vertexBuffer,
+                this.fullscreenVertices
+            )
+        );
+
+        await this.shaderManager.register(
+            "settings",
+            createSettingsShaderConfig(
+                vertex,
+                new URL("./Shaders/settings.frag", import.meta.url),
+                this.vertexBuffer,
+                this.fullscreenVertices
+            )
+        );
+
+        await this.shaderManager.register(
+            "resultsPreview",
+            createResultsPreviewShaderConfig(
+                vertex,
+                new URL("./Shaders/resultsPreview.frag", import.meta.url),
+                this.vertexBuffer,
+                this.fullscreenVertices
+            )
+        );
+    }
+
+    createQuadVertices(bounds, oldVertices) {
+
+        oldVertices[0]  = bounds.left;
+        oldVertices[1]  = bounds.top;
+        oldVertices[2]  = 0;
+        oldVertices[3]  = 1;
+
+        oldVertices[4]  = bounds.right;
+        oldVertices[5]  = bounds.top;
+        oldVertices[6]  = 1; 
+        oldVertices[7]  = 1;
+
+        oldVertices[8]  = bounds.left;
+        oldVertices[9]  = bounds.bottom;
+        oldVertices[10] = 0;
+        oldVertices[11] = 0;
+
+        oldVertices[12] = bounds.left;
+        oldVertices[13] = bounds.bottom;
+        oldVertices[14] = 0;
+        oldVertices[15] = 0;
+
+        oldVertices[16] = bounds.right;
+        oldVertices[17] = bounds.top;
+        oldVertices[18] = 1;
+        oldVertices[19] = 1;
+
+        oldVertices[20] = bounds.right;
+        oldVertices[21] = bounds.bottom;
+        oldVertices[22] = 1;
+        oldVertices[23] = 0;
+
+        return oldVertices;
+    }
+
+    updateFullscreenQuad() {
+
+        this.createQuadVertices(
+            {
+                left: 0,
+                top: 0,
+                right: this.gl.drawingBufferWidth,
+                bottom: this.gl.drawingBufferHeight
+            },
             this.fullscreenVertices
         );
 
-        // ========================================================
-        // RIPPLES
-        // ========================================================
+    }
+
+    prepareCameraData(camera) {
+
+        this.fullscreenResolution[0] = this.canvas.width;
+        this.fullscreenResolution[1] = this.canvas.height;
+
+        this.frameCameraPosition[0] = camera.x;
+        this.frameCameraPosition[1] = camera.y;
+
+        this.frameCenterPosition[0] = this.canvas.width * 0.5;
+        this.frameCenterPosition[1] = this.canvas.height * 0.5;
+    }
+
+    preparePlayerData(player){
+        this.framePlayerPosition[0] = player.x;
+        this.framePlayerPosition[1] = player.y;
+    }
+
+    uploadLevelBoundsData(bounds) {
+
+        const count = Math.min(bounds.length, this.maxBounds);
+        const u = this.boundVariables;
+
+        for (let i = 0; i < count; i++) {
+            const geometry = bounds[i].geometry;
+
+            u.boundPositions[i * 2] = geometry.x;
+            u.boundPositions[i * 2 + 1] = geometry.y;
+
+            u.boundSizes[i * 2] = geometry.width;
+            u.boundSizes[i * 2 + 1] = geometry.height;
+
+            u.boundRadii[i] = geometry.radius;
+            u.boundAngles[i] = geometry.angle;
+            u.boundExternal[i] = bounds[i].external ? 1 : 0;
+            u.boundBehavior[i] = bounds[i].behavior;
+        }
+
+        this.boundCount = count;
+
+        this.shaderManager.activate("background", "framebuffer");
+
+        this.shaderManager.upload("background", {
+            u_gridSize: 200.0,
+            u_boundCount: count,
+            "u_boundPositions[0]": u.boundPositions,
+            "u_boundSizes[0]": u.boundSizes,
+            "u_boundRadii[0]": u.boundRadii,
+            "u_boundAngles[0]": u.boundAngles,
+            "u_boundExternal[0]": u.boundExternal,
+            "u_boundBehavior[0]": u.boundBehavior
+        });
+    }
+
+    prepareRippleData(ripples) {
 
         const rippleCount = Math.min(ripples.length, 8);
         const u_ripple = this.rippleVariables;
 
+        u_ripple.rippleCount = rippleCount;
+
         for (let i = 0; i < rippleCount; i++) {
 
             const ripple = ripples[i];
-            
 
             u_ripple.ripplePositions[i * 2] = ripple.position.x;
             u_ripple.ripplePositions[i * 2 + 1] = ripple.position.y;
@@ -751,119 +541,135 @@ export class Renderer {
             u_ripple.rippleDurations[i] = ripple.duration;
             u_ripple.rippleWidths[i] = ripple.width;
         }
-
-        // ========================================================
-        // BOUNDS
-        // ========================================================
-
-        const boundCount = Math.min(bounds.length, this.maxBounds);
-        const u_bound = this.boundVariables;
-
-        for (let i = 0; i < boundCount; i++) {
-
-            const geometry = bounds[i].geometry;
-
-
-            u_bound.boundPositions[i * 2] = geometry.x;
-            u_bound.boundPositions[i * 2 + 1] = geometry.y;
-
-            u_bound.boundSizes[i * 2] = geometry.width;
-            u_bound.boundSizes[i * 2 + 1] = geometry.height;
-
-            u_bound.boundRadii[i] = geometry.radius;
-            u_bound.boundAngles[i] = geometry.angle;
-            u_bound.boundExternal[i] = bounds[i].external ? 1 : 0;
-            u_bound.boundBehavior[i] = bounds[i].behavior;
-        }
-
-        // ========================================================
-        // CAMERA
-        // ========================================================
-
-        this.backgroundResolution[0] = gl.drawingBufferWidth;
-        this.backgroundResolution[1] = gl.drawingBufferHeight;
-
-        this.backgroundCameraPosition[0] = camera ? camera.x : 0;
-        this.backgroundCameraPosition[1] = camera ? camera.y : 0;
-
-        // ========================================================
-        // UNIFORMS
-        // ========================================================
-
-        uploadUniforms(gl, shader, {
-
-            u_resolution: this.backgroundResolution,
-
-            u_cameraPosition: this.backgroundCameraPosition,
-
-            u_zoom: camera ? camera.zoom : 1,
-            u_compression: camera ? camera.compression : 1,
-            u_viewRadius: camera ? camera.viewRadius : 1,
-
-            u_gridSize: 200.0,
-
-            u_rippleCount: rippleCount,
-
-            "u_ripplePositions[0]": u_ripple.ripplePositions,
-            "u_rippleAges[0]": u_ripple.rippleAges,
-            "u_rippleSpeeds[0]": u_ripple.rippleSpeeds,
-            "u_rippleAmplitudes[0]": u_ripple.rippleAmplitudes,
-            "u_rippleFrequencies[0]": u_ripple.rippleFrequencies,
-            "u_rippleDurations[0]": u_ripple.rippleDurations,
-            "u_rippleWidth[0]": u_ripple.rippleWidths,
-
-            u_boundCount: boundCount,
-
-            "u_boundPositions[0]": u_bound.boundPositions,
-            "u_boundSizes[0]": u_bound.boundSizes,
-            "u_boundRadii[0]": u_bound.boundRadii,
-            "u_boundAngles[0]": u_bound.boundAngles,
-            "u_boundExternal[0]": u_bound.boundExternal,
-            "u_boundBehavior[0]": u_bound.boundBehavior
-        });
-
-        this.renderQuad(shader, this.fullscreenVertices);
     }
-    
+
+    updateDitheringQuad(){
+        this.createQuadVertices(
+            {
+                left: -1,
+                top: -1,
+                right: 1,
+                bottom: 1
+            }, 
+            this.ditherVertices
+        );
+    }
+
+    renderDithering() {
+
+        const sm = this.shaderManager;
+        const uniforms = this.ditheringUniforms;
+
+        sm.activate("dithering", "canvas");
+
+        sm.setBlending(false);
+        sm.clear();
+        sm.bindFramebufferTexture();
+
+        uniforms.u_ditheringEnabled =
+            this.ditheringEnabled ? 1 : 0;
+
+        uniforms.u_resolution[0] = this.fullscreenResolution[0];
+        uniforms.u_resolution[1] = this.fullscreenResolution[1];
+
+        sm.upload("dithering", uniforms);
+        sm.uploadGeometry("dithering");
+        sm.draw();
+    }
+
+    renderBackground(camera, ripples) {
+
+        this.prepareRippleData(ripples);
+
+        const rippleData = this.rippleVariables;
+        const sm = this.shaderManager;
+
+        sm.activate("background", "framebuffer");
+
+        sm.upload("background", {
+
+            u_resolution: this.fullscreenResolution,
+            u_cameraPosition: this.frameCameraPosition,
+
+            u_zoom: camera.zoom,
+            u_compression: camera.compression,
+            u_viewRadius: camera.viewRadius,
+
+            u_rippleCount: rippleData.rippleCount,
+
+            "u_ripplePositions[0]": rippleData.ripplePositions,
+            "u_rippleAges[0]": rippleData.rippleAges,
+            "u_rippleSpeeds[0]": rippleData.rippleSpeeds,
+            "u_rippleAmplitudes[0]": rippleData.rippleAmplitudes,
+            "u_rippleFrequencies[0]": rippleData.rippleFrequencies,
+            "u_rippleDurations[0]": rippleData.rippleDurations,
+            "u_rippleWidth[0]": rippleData.rippleWidths
+
+        });
+        sm.uploadGeometry("background");
+
+        sm.draw();
+    }
+
     renderPlayer(player, camera) {
 
-        this.tailPoints = calculateTangentPoints(
-            player
+        this.tailPoints = calculateTangentPoints(player);
+
+        const screenPosition = camera.worldToScreen(
+            player.x,
+            player.y
         );
 
-        createQuadVertices(
-            {
-                left: 0,
-                top: 0,
-                right: this.gl.drawingBufferWidth,
-                bottom: this.gl.drawingBufferHeight
-            },
-            this.fullscreenVertices
-        )
+        const padding =
+            player.radius * camera.zoom + this.playerPadding;
 
+        const bounds = {
+            left: Math.max(0, screenPosition.x - padding),
+            right: Math.min(
+                this.canvas.width,
+                screenPosition.x + padding
+            ),
+            top: Math.max(0, screenPosition.y - padding),
+            bottom: Math.min(
+                this.canvas.height,
+                screenPosition.y + padding
+            )
+        };
 
-        uploadUniforms(this.gl, this.playerProgram, {
+        if (
+            bounds.right <= bounds.left ||
+            bounds.bottom <= bounds.top
+        ) {
+            return;
+        }
 
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        bounds.width = bounds.right - bounds.left;
+        bounds.height = bounds.bottom - bounds.top;
 
-            u_cameraPosition: [
-                camera.x,
-                camera.y
-            ],
+        this.createQuadVertices(
+            bounds,
+            this.playerVertices
+        );
 
-            u_playerPosition: [
-                player.x,
-                player.y
-            ],
+        this.framePlayerPosition[0] = player.x;
+        this.framePlayerPosition[1] = player.y;
+
+        const sm = this.shaderManager;
+
+        sm.activate("player", "framebuffer");
+
+        sm.upload("player", {
+
+            u_resolution: this.fullscreenResolution,
+
+            u_cameraPosition: this.frameCameraPosition,
+            u_playerPosition: this.framePlayerPosition,
 
             u_tailA: this.tailPoints.a,
             u_tailB: this.tailPoints.b,
             u_tailC: [
-                camera.x,
-                camera.y
+                player.Tail.x,
+                player.Tail.y
             ],
 
             u_zoom: camera.zoom,
@@ -873,139 +679,79 @@ export class Renderer {
             u_playerRadius: player.radius,
             u_rippleDistance: player.rippleDistance,
 
-            u_hasTail: this.tailPoints.hasTail
+            u_hasTail: this.tailPoints.hasTail ? 1 : 0
+
         });
 
-
-        this.renderQuad(this.playerProgram, this.fullscreenVertices);
+        sm.uploadGeometry("player");
+        sm.draw();
     }
-     
-    renderOrb(orb, camera) {
 
-        this.orbBounds.left = Infinity;
-        this.orbBounds.right = -Infinity;
-        this.orbBounds.top = Infinity;
-        this.orbBounds.bottom = -Infinity;
+    renderOrbs(orbs, camera) {
 
-        for (let i = 0; i < this.orbBoundSegments; i++) {
+        const count = orbs.length;
 
-            this.orbBoundAngle =
-                (i / this.orbBoundSegments) * Math.PI * 2;
+        if (count === 0) return;
 
-            this.orbBoundWorldPosition.x =
-                orb.x + Math.cos(this.orbBoundAngle) * orb.radius;
+        let offset = 0;
 
-            this.orbBoundWorldPosition.y =
-                orb.y + Math.sin(this.orbBoundAngle) * orb.radius;
+        for (const orb of orbs) {
 
-            const screenPosition = camera.worldToScreen(
-                this.orbBoundWorldPosition.x,
-                this.orbBoundWorldPosition.y
-            );
-
-            this.orbScreenPosition.x = screenPosition.x;
-            this.orbScreenPosition.y = screenPosition.y;
-
-            this.orbBounds.left = Math.min(
-                this.orbBounds.left,
-                this.orbScreenPosition.x
-            );
-
-            this.orbBounds.right = Math.max(
-                this.orbBounds.right,
-                this.orbScreenPosition.x
-            );
-
-            this.orbBounds.top = Math.min(
-                this.orbBounds.top,
-                this.orbScreenPosition.y
-            );
-
-            this.orbBounds.bottom = Math.max(
-                this.orbBounds.bottom,
-                this.orbScreenPosition.y
-            );
+            this.orbInstanceData[offset++] = orb.x;
+            this.orbInstanceData[offset++] = orb.y;
+            this.orbInstanceData[offset++] = orb.radius;
+            this.orbInstanceData[offset++] = orb.inRange ? 1 : 0;
+            this.orbInstanceData[offset++] = orb.spinAngle;
+            this.orbInstanceData[offset++] = orb.interactionCount;
         }
 
-        this.orbBounds.left -= this.orbBoundPadding;
-        this.orbBounds.right += this.orbBoundPadding;
-        this.orbBounds.top -= this.orbBoundPadding;
-        this.orbBounds.bottom += this.orbBoundPadding;
+        const sm = this.shaderManager;
 
-        this.orbBounds.width =
-            this.orbBounds.right - this.orbBounds.left;
-
-        this.orbBounds.height =
-            this.orbBounds.bottom - this.orbBounds.top;
-
-        this.orbBounds.center.x =
-            (this.orbBounds.left + this.orbBounds.right) * 0.5;
-
-        this.orbBounds.center.y =
-            (this.orbBounds.top + this.orbBounds.bottom) * 0.5;
-
-        const vertices = createQuadVertices(
-            this.orbBounds,
-            this.orbVertices
+        const result = sm.uploadInstanceData(
+            this.orbInstanceBuffer,
+            this.orbInstanceData,
+            count,
+            this.orbInstanceCapacity,
+            6,
+            this.gl.DYNAMIC_DRAW
         );
 
-        uploadUniforms(this.gl, this.orbProgram, {
+        this.orbInstanceData = result.data;
+        this.orbInstanceCapacity = result.capacity;
 
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        sm.activate("orb", "framebuffer");
 
-            u_size: [
-                this.orbBounds.width,
-                this.orbBounds.height
-            ],
+        sm.upload("orb", {
+
+            u_resolution: this.fullscreenResolution,
 
             u_color: [0.3, 0.3, 0.3, 1.0],
 
-            u_screenPosition: [
-                this.orbBounds.center.x,
-                this.orbBounds.center.y
-            ],
+            u_screenCenter: this.frameCenterPosition,
 
-            u_screenCenter: [
-                this.gl.drawingBufferWidth * 0.5,
-                this.gl.drawingBufferHeight * 0.5
-            ],
-
-            u_cameraPosition: [camera.x, camera.y],
+            u_cameraPosition: this.frameCameraPosition,
 
             u_viewRadius: camera.viewRadius,
             u_compression: camera.compression,
             u_zoom: camera.zoom,
 
-            u_orbRadius: orb.radius,
-            u_time: performance.now() * 0.001,
-
-            u_active: orb.inRange ? 1 : 0,
-            u_alignment: orb.alignment,
-            u_spinAngle: orb.spinAngle,
-
-            u_orbPosition: [orb.x, orb.y],
-
-            u_interactionCount: orb.interactionCount
+            u_orbBoundPadding: this.orbPadding
 
         });
 
-        this.renderQuad(
-            this.orbProgram,
-            vertices
-        );
+        sm.uploadGeometry("orb");
+
+        sm.draw(count);
     }
 
-    renderCheckpoint(position, radius, player, camera, checkpointRotation, checkpointUnlocked) {
-        
-        this.checkpointBounds.left = Infinity;
-        this.checkpointBounds.right = -Infinity;
-        this.checkpointBounds.top = Infinity;
-        this.checkpointBounds.bottom = -Infinity;
+    prepareCheckpointData(position, radius, camera, player) {
 
-        // Calculate projected checkpoint perimeter
+        this.checkpointBounds.left = 10000;
+        this.checkpointBounds.right = -10000;
+        this.checkpointBounds.top = 10000;
+        this.checkpointBounds.bottom = -10000;
+
+        // Project checkpoint perimeter.
 
         for (let i = 0; i < this.checkpointSegments; i++) {
 
@@ -1046,67 +792,68 @@ export class Renderer {
             );
         }
 
-        // Padding
+        const bounds = this.checkpointBounds;
 
-        this.checkpointBounds.left -= this.checkpointPadding;
-        this.checkpointBounds.right += this.checkpointPadding;
-        this.checkpointBounds.top -= this.checkpointPadding;
-        this.checkpointBounds.bottom += this.checkpointPadding;
+        // Padding.
 
-        // Dimensions
+        bounds.left -= this.checkpointPadding;
+        bounds.right += this.checkpointPadding;
+        bounds.top -= this.checkpointPadding;
+        bounds.bottom += this.checkpointPadding;
 
-        this.checkpointBounds.width =
-            this.checkpointBounds.right - this.checkpointBounds.left;
+        // Dimensions and center.
 
-        this.checkpointBounds.height =
-            this.checkpointBounds.bottom - this.checkpointBounds.top;
+        bounds.width = bounds.right - bounds.left;
+        bounds.height = bounds.bottom - bounds.top;
 
-        this.checkpointBounds.center.x =
-            (this.checkpointBounds.left + this.checkpointBounds.right) * 0.5;
+        bounds.center.x = (bounds.left + bounds.right) * 0.5;
+        bounds.center.y = (bounds.top + bounds.bottom) * 0.5;
 
-        this.checkpointBounds.center.y =
-            (this.checkpointBounds.top + this.checkpointBounds.bottom) * 0.5;
+        // Vertices.
 
-        // Vertices
+        this.createQuadVertices(bounds, this.checkpointVertices);
 
-        createQuadVertices(
-            this.checkpointBounds,
-            this.checkpointVertices
-        );
-
-        // Player distance
+        // Player distance.
 
         this.checkpointPlayerDistance = Math.hypot(
             player.x - position[0],
             player.y - position[1]
         );
 
-        // Uniforms
+        // Uniforms.
 
-        uploadUniforms(this.gl, this.checkpointProgram, {
+        const uniforms = this.checkpointUniforms;
 
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        uniforms.u_resolution[0] = this.canvas.width;
+        uniforms.u_resolution[1] = this.canvas.height;
 
-            u_size: [
-                this.checkpointBounds.width,
-                this.checkpointBounds.height
-            ],
+        uniforms.u_size[0] = bounds.width;
+        uniforms.u_size[1] = bounds.height;
 
-            u_color: [1.0, 1.0, 1.0, 1.0],
+        uniforms.u_screenPosition[0] = bounds.center.x;
+        uniforms.u_screenPosition[1] = bounds.center.y;
 
-            u_screenPosition: [
-                this.checkpointBounds.center.x,
-                this.checkpointBounds.center.y
-            ],
+        uniforms.u_screenCenter[0] = this.canvas.width * 0.5;
+        uniforms.u_screenCenter[1] = this.canvas.height * 0.5;
+    }
 
-            u_cameraPosition: [
-                camera.x,
-                camera.y
-            ],
+    renderCheckpoint(position, radius, player, camera, checkpointRotation, checkpointUnlocked, render_time) {
 
+        this.prepareCheckpointData(position, radius, camera, player);
+
+        const uniforms = this.checkpointUniforms;
+        const sm = this.shaderManager;
+
+        sm.activate("checkpoint", "framebuffer");
+
+        sm.upload("checkpoint", {
+
+            u_resolution: this.fullscreenResolution,
+            u_size: uniforms.u_size,
+            u_color: uniforms.u_color,
+
+            u_screenPosition: uniforms.u_screenPosition,
+            u_cameraPosition: this.frameCameraPosition,
             u_checkpointPosition: position,
 
             u_viewRadius: camera.viewRadius,
@@ -1116,88 +863,124 @@ export class Renderer {
             u_checkpointRadius: radius,
             u_playerDistance: this.checkpointPlayerDistance,
 
-            u_time: performance.now() * 0.001,
+            u_time: render_time,
             u_rotation: checkpointRotation,
 
-            u_screenCenter: [
-                this.gl.drawingBufferWidth * 0.5,
-                this.gl.drawingBufferHeight * 0.5
-            ],
+            u_screenCenter: uniforms.u_screenCenter,
 
             u_checkpointUnlocked: checkpointUnlocked ? 1 : 0
+
         });
 
-        this.renderQuad(
-            this.checkpointProgram,
-            this.checkpointVertices
-        );
+        sm.uploadGeometry("checkpoint");
+        sm.draw();
     }
 
-    renderFilament(player, orb, camera) {
 
-       createQuadVertices(
-            {
-                left: 0,
-                top: 0,
-                right: this.gl.drawingBufferWidth,
-                bottom: this.gl.drawingBufferHeight
-            },
-            this.fullscreenVertices
+    prepareFilamentData(player, orb, camera) {
+
+        const playerScreen = camera.worldToScreen(
+            player.x,
+            player.y
         );
 
+        const orbScreen = camera.worldToScreen(
+            orb.x,
+            orb.y
+        );
 
-        uploadUniforms(this.gl, this.filamentProgram, {
+        const padding = this.filamentPadding;
 
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        const bounds = this.filamentBounds;
 
-            u_size: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        bounds.left = Math.max(
+            0,
+            Math.min(playerScreen.x, orbScreen.x) - padding
+        );
 
-            u_playerPosition: [player.x, player.y],
-            u_orbPosition: [orb.x, orb.y],
+        bounds.right = Math.min(
+            this.canvas.width,
+            Math.max(playerScreen.x, orbScreen.x) + padding
+        );
 
-            u_cameraPosition: [camera.x, camera.y],
+        bounds.top = Math.max(
+            0,
+            Math.min(playerScreen.y, orbScreen.y) - padding
+        );
+
+        bounds.bottom = Math.min(
+            this.canvas.height,
+            Math.max(playerScreen.y, orbScreen.y) + padding
+        );
+
+        if (
+            bounds.right <= bounds.left ||
+            bounds.bottom <= bounds.top
+        ) {
+            return false;
+        }
+
+        bounds.width = bounds.right - bounds.left;
+        bounds.height = bounds.bottom - bounds.top;
+
+        this.frameActiveOrbPosition[0] = orb.x;
+        this.frameActiveOrbPosition[1] = orb.y;
+
+        this.createQuadVertices(
+            bounds,
+            this.filamentVertices
+        );
+
+        return true;
+    }
+
+    renderFilament(render_time, player, orb, camera) {
+
+        if (!this.prepareFilamentData(player, orb, camera)) {
+            return;
+        }
+
+        const sm = this.shaderManager;
+
+        sm.activate("filament", "framebuffer");
+
+        sm.upload("filament", {
+
+            u_resolution: this.fullscreenResolution,
+
+            u_playerPosition: this.framePlayerPosition,
+
+            u_orbPosition: this.frameActiveOrbPosition,
+
+            u_cameraPosition: this.frameCameraPosition,
 
             u_zoom: camera.zoom,
+
             u_compression: camera.compression,
+
             u_viewRadius: camera.viewRadius,
 
-
-            u_time: performance.now() * 0.001,
+            u_time: render_time,
 
             u_color: [0.45, 0.75, 1.0, 1.0]
+
         });
 
+        sm.uploadGeometry("filament");
 
-        this.renderQuad(this.filamentProgram, this.fullscreenVertices);
+        sm.draw();
     }
 
-    renderGameplayButtons(gameplayButtons) {
+    prepareGameplayButtonsData(gameplayButtons) {
 
-        createQuadVertices(
-            {
-                left: 0,
-                top: 0,
-                right: this.gl.drawingBufferWidth,
-                bottom: this.gl.drawingBufferHeight
-            },
-            this.fullscreenVertices
-        );
+        let i = 0;
 
-
-        let button, circle, i = 0;
-        const buttonInteractions = this.buttonInteractions
+        const buttonInteractions = this.buttonInteractions;
 
         for (const id of Object.keys(gameplayButtons.buttons)) {
 
-            button = gameplayButtons.buttons[id];
-            circle = gameplayButtons.circles[id];
-            
+            const button = gameplayButtons.buttons[id];
+            const circle = gameplayButtons.circles[id];
 
             buttonInteractions.u_enabled[i] = button.enabled ? 1 : 0;
             buttonInteractions.u_hovered[i] = button.hovered ? 1 : 0;
@@ -1211,18 +994,21 @@ export class Renderer {
 
             i++;
         }
+    }
 
-        uploadUniforms(this.gl, this.gameplayButtonsProgram, {
+    renderGameplayButtons(gameplayButtons) {
 
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        this.prepareGameplayButtonsData(gameplayButtons);
 
-            u_center: [
-                this.gl.drawingBufferWidth * 0.5,
-                this.gl.drawingBufferHeight * 0.5
-            ],
+        const sm = this.shaderManager;
+        const buttonInteractions = this.buttonInteractions;
+
+        sm.activate("gameplayButtons", "framebuffer");
+
+        sm.upload("gameplayButtons", {
+
+            u_resolution: this.fullscreenResolution,
+            u_center: this.frameCenterPosition,
 
             u_boundaryRadius: gameplayButtons.boundaryRadius,
             u_horizontalOffset: gameplayButtons.horizontalOffset,
@@ -1237,13 +1023,12 @@ export class Renderer {
             "u_iconPositions[0]": buttonInteractions.u_positions
 
         });
+        sm.uploadGeometry("gameplayButtons");
 
-
-        this.renderQuad(this.gameplayButtonsProgram, this.fullscreenVertices);
-
+        sm.draw();
     }
-    
-    renderMainMenu(game) {
+
+    prepareMainMenuData(game) {
 
         const levels = game.levelManager.levels;
 
@@ -1258,98 +1043,71 @@ export class Renderer {
             this.levelRecord[i] =
                 game.saveManager.getLevelRecord(i);
         }
+    }  
 
-        uploadUniforms(this.gl, this.mainMenuProgram, {
+    renderMainMenu(game) {
 
-            u_resolution: [
-                this.gl.drawingBufferWidth,
-                this.gl.drawingBufferHeight
-            ],
+        this.prepareMainMenuData(game);
 
-            u_levelCount: levels.length,
+        const sm = this.shaderManager;
+        const camera = game.camera;
+
+        sm.activate("mainMenu");
+
+        sm.upload("mainMenu", {
+
+            u_resolution: this.fullscreenResolution,
+
+            u_levelCount: game.levelManager.levels.length,
             u_levelUnlocked: this.levelUnlocked,
             u_levelCompleted: this.levelCompleted,
             u_levelRecord: this.levelRecord,
 
-            u_cameraPosition: [
-                game.camera.x,
-                game.camera.y
-            ],
+            u_cameraPosition: this.frameCameraPosition,
 
-            u_zoom: game.camera.zoom,
-            u_compression: game.camera.compression,
-            u_viewRadius: game.camera.viewRadius,
+            u_zoom: camera.zoom,
+            u_compression: camera.compression,
+            u_viewRadius: camera.viewRadius,
 
             u_levelSpacing: game.menuLevelSpacing
+
         });
 
-        createQuadVertices(
-            {
-                left: 0,
-                top: 0,
-                right: this.gl.drawingBufferWidth,
-                bottom: this.gl.drawingBufferHeight
-            },
-            this.fullscreenVertices
-        );
-
-        this.renderQuad(this.mainMenuProgram, this.fullscreenVertices);
+        sm.uploadGeometry("mainMenu");
+        sm.draw();
 
         this.renderGameplayButtons(game.gameplayButtons);
     }
 
     renderLevelCompleted(game) {
 
-        const gl = this.gl;
-        const shader = this.levelCompletedProgram;
-
-        const vertices = createQuadVertices(
-            {
-                left: 0,
-                top: 0,
-                right: this.gl.drawingBufferWidth,
-                bottom: this.gl.drawingBufferHeight
-            },
-            this.fullscreenVertices
-        );
-
+        const sm = this.shaderManager;
         const results = game.levelResults;
 
+        sm.activate("levelCompleted");
 
-        uploadUniforms(gl, shader, {
-            u_resolution: [
-                gl.drawingBufferWidth,
-                gl.drawingBufferHeight
-            ],
+        sm.upload("levelCompleted", {
+
+            u_resolution: this.fullscreenResolution,
 
             u_starAnimationTimer: game.starAnimationTimer,
 
             u_completionStar: Number(results.stars.completion),
             u_orbMasteryStar: Number(results.stars.orbMastery),
             u_speedStar: Number(results.stars.speed)
+
         });
 
-        this.renderQuad(shader, vertices);
+        sm.uploadGeometry("levelCompleted");
 
-        this.renderGameplayButtons(
-            game.gameplayButtons
-        );
+        sm.draw();
+
+        this.renderGameplayButtons(game.gameplayButtons);
     }
-    
+
     renderSettings(game) {
 
         const gl = this.gl;
-        const shader = this.settingsProgram;
-
-        createQuadVertices(
-            {
-                left: 0,
-                top: 0,
-                right: gl.drawingBufferWidth,
-                bottom: gl.drawingBufferHeight
-            },
-            this.fullscreenVertices
-        );
 
         const sliders = game.settingsLayout.sliders;
         const toggles = game.settingsLayout.toggles;
@@ -1394,19 +1152,15 @@ export class Renderer {
 
         const toggleCount = i;
 
-        // UNIFORMS
+        const sm = this.shaderManager;
 
-        uploadUniforms(gl, shader, {
+        sm.activate("settings", "framebuffer");
 
-            u_resolution: [
-                gl.drawingBufferWidth,
-                gl.drawingBufferHeight
-            ],
+        sm.upload("settings", {
 
-            u_cameraPosition: [
-                game.camera.x,
-                game.camera.y
-            ],
+            u_resolution: this.fullscreenResolution,
+
+            u_cameraPosition: this.frameCameraPosition,
 
             u_zoom: game.camera.zoom,
             u_compression: game.camera.compression,
@@ -1431,27 +1185,16 @@ export class Renderer {
 
         });
 
-        this.renderQuad(shader, this.fullscreenVertices);
+        sm.uploadGeometry("settings");
+
+        sm.draw();
 
         this.renderGameplayButtons(game.gameplayButtons);
     }
 
-    renderResultsPreview(game) {
-
-        const gl = this.gl;
-
-        createQuadVertices({
-            left: 0,
-            top: 0,
-            right: gl.drawingBufferWidth,
-            bottom: gl.drawingBufferHeight
-        }, this.fullscreenVertices);
+    prepareResultsPreviewData(game) {
 
         const results = game.levelResults;
-
-        // --------------------------------------------
-        // LIVE STAR ELIGIBILITY
-        // --------------------------------------------
 
         let orbMastery = true;
 
@@ -1469,63 +1212,63 @@ export class Renderer {
             game.levelTimer <= starTime &&
             orbMastery;
 
-        // --------------------------------------------
-        // STAR STATES
-        // 0 = disabled
-        // 1 = available
-        // 2 = earned
-        // --------------------------------------------
+        this.resultsPreviewUniforms.u_completionStarState =
+            results === null ? 1 : 2;
 
-        const completionStarState = results === null
-            ? 1
-            : 2;
+        this.resultsPreviewUniforms.u_orbMasteryStarState =
+            results === null
+                ? (orbMastery ? 1 : 0)
+                : (results.stars.orbMastery ? 2 : 0);
 
-        const orbMasteryStarState = results === null
-            ? (orbMastery ? 1 : 0)
-            : (results.stars.orbMastery ? 2 : 0);
+        this.resultsPreviewUniforms.u_speedStarState =
+            results === null
+                ? (speedEligible ? 1 : 0)
+                : (results.stars.speed ? 2 : 0);
 
-        const speedStarState = results === null
-            ? (speedEligible ? 1 : 0)
-            : (results.stars.speed ? 2 : 0);
+        this.resultsPreviewUniforms.u_timerProgress =
+            Number.isFinite(starTime) && starTime > 0
+                ? game.levelTimer / starTime
+                : 0;
+    }
 
-        // --------------------------------------------
-        // TIMER
-        // --------------------------------------------
+    renderResultsPreview(game) {
 
-        const timerProgress = Number.isFinite(starTime) && starTime > 0
-            ? game.levelTimer / starTime
-            : 0;
+        this.prepareResultsPreviewData(game);
 
-        const shader = this.resultsPreviewProgram;
+        const uniforms = this.resultsPreviewUniforms;
+        const sm = this.shaderManager;
 
-        gl.useProgram(shader.program);
+        sm.activate("resultsPreview", "framebuffer");
 
-        uploadUniforms(
-            gl,
-            shader,
-            {
-                u_resolution: [
-                    gl.drawingBufferWidth,
-                    gl.drawingBufferHeight
-                ],
-                u_viewRadius: game.camera.viewRadius,
-                u_timerProgress: timerProgress,
-                u_completionStarState: completionStarState,
-                u_orbMasteryStarState: orbMasteryStarState,
-                u_speedStarState: speedStarState
-            }
-        );
+        sm.upload("resultsPreview", {
 
-        this.renderQuad(shader, this.fullscreenVertices);
-    } 
+            u_resolution: this.fullscreenResolution,
 
-    renderGameplay(game) {
-        
-        this.renderBackground(game.camera, game.rippleManager.getActiveRipples(), game.level.bounds);
- 
-        for (const orb of game.level.orbs) {
-            this.renderOrb(orb, game.camera);
-        }
+            u_viewRadius: game.camera.viewRadius,
+            u_timerProgress: uniforms.u_timerProgress,
+
+            u_completionStarState: uniforms.u_completionStarState,
+            u_orbMasteryStarState: uniforms.u_orbMasteryStarState,
+            u_speedStarState: uniforms.u_speedStarState
+
+        });
+
+        sm.uploadGeometry("resultsPreview");
+        sm.draw();
+    }
+
+    renderGameplay(game, render_time) {
+        const ripples = game.rippleManager.getActiveRipples();
+    
+
+        this.renderBackground(game.camera, ripples);
+
+        this.renderOrbs(game.level.orbs, game.camera);
+
+
+        const checkpointUnlocked =
+            game.level.orbs.every(orb => orb.interactionCount > 0);
+
 
         this.renderCheckpoint(
             game.level.checkpoint_position,
@@ -1533,54 +1276,65 @@ export class Renderer {
             game.player,
             game.camera,
             game.checkpointRotation,
-            game.level.orbs.every(orb => orb.engagedOnce)
+            checkpointUnlocked,
+            render_time
         );
 
         this.renderPlayer(game.player, game.camera);
 
         if (game.player.engaged && game.player.engagedOrb) {
             this.renderFilament(
+                render_time,
                 game.player,
                 game.player.engagedOrb,
                 game.camera
             );
         }
-        
+
+
     }
 
-    renderPlaying(game) {
+    renderPlaying(game, render_time) {
+        if (game.new_level){
+            this.uploadLevelBoundsData(game.level.bounds);
+        }
 
-        this.renderGameplay(game);
+        this.renderGameplay(game, render_time);
+
         this.renderResultsPreview(game);
 
-        this.renderGameplayButtons(
-            game.gameplayButtons
-        );
-        
+
+        this.renderGameplayButtons(game.gameplayButtons);
 
     }
 
-    renderPaused(game) {
-        this.renderPlaying(game);
+    renderPaused(game, render_time) {
+        this.renderPlaying(game, render_time);
 
     }
 
-
-    
     render(game) {
-        
+
         if (
-            resizeFramebuffer(this.gl, this.canvas, this.framebuffer)
+            this.shaderManager.resizeFramebuffer(this.canvas)
         ) {
+            this.updateFullscreenQuad();
+            this.updateDitheringQuad();
             game.gameplayButtons.updateLayout();
         }
 
-        beginScene(this.gl, this.framebuffer);
+        this.prepareCameraData(game.camera);
+        this.preparePlayerData(game.player);
+
+
+        this.shaderManager.beginScene();
+
+        const render_time = performance.now() * 0.001;
 
         switch (game.stateManager.current) {
 
             case "PLAYING":
-                this.renderPlaying(game);
+                this.renderPlaying(game, render_time);
                 break;
 
             case "MAIN_MENU":
@@ -1588,23 +1342,25 @@ export class Renderer {
                 break;
 
             case "LOADING":
-                this.renderLoading(game);
+                
                 break;
 
             case "PAUSED":
-                this.renderPaused(game);
+                this.renderPaused(game, render_time);
                 break;
 
             case "LEVEL_COMPLETED":
-                this.renderLevelCompleted(game);
+                this.renderLevelCompleted(game, render_time);
                 break;
 
             case "SETTINGS":
-                this.renderSettings(game);
+                this.renderSettings(game, render_time);
                 break;
         }
 
+
         this.renderDithering();
+
     }
 
 }

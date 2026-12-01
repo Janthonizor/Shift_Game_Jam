@@ -37,7 +37,6 @@ export class LevelManager {
             orbs: level.orbs.map(orb => ({
                 ...orb,
                 interactionCount: 0,
-                engaged: false,
                 spinAngle: 0,
                 inRange: false,
                 alignment: 0

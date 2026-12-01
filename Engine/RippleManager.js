@@ -41,13 +41,16 @@ export class RippleManager {
 
     update(dt) {
 
-        for (const ripple of this.ripples) {
-            ripple.age += dt;
-        }
+        for (let i = this.ripples.length - 1; i >= 0; i--) {
 
-        this.ripples = this.ripples.filter(
-            ripple => ripple.age < ripple.duration
-        );
+            const ripple = this.ripples[i];
+
+            ripple.age += dt;
+
+            if (ripple.age >= ripple.duration) {
+                this.ripples.splice(i, 1);
+            }
+        }
     }
 
 
