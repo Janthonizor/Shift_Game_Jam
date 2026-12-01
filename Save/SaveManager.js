@@ -1,3 +1,9 @@
+export const GAME_OVER_FLAG_KEY = "SnakeOfEndlessDoom";
+const LEGACY_GAME_OVER_FLAG_KEYS = [
+    "pigeonPoweredTeakettleOfDoom",
+    "gameOver"
+];
+
 export class SaveManager {
 
     constructor() {
@@ -7,13 +13,16 @@ export class SaveManager {
             unlockedLevels: [0],
             completedLevels: [],
             levelRecords: {},
-            settings: {}
+            settings: {},
+            [GAME_OVER_FLAG_KEY]: false
         };
 
         this.load();
     }
 
     load() {
+
+        let migrateLegacyGameOver = false;
 
         try {
 
@@ -30,12 +39,39 @@ export class SaveManager {
                 throw new Error("Invalid save data");
             }
 
+            for (const key of [
+                GAME_OVER_FLAG_KEY,
+                ...LEGACY_GAME_OVER_FLAG_KEYS
+            ]) {
+                if (
+                    data[key] !== undefined &&
+                    typeof data[key] !== "boolean"
+                ) {
+                    throw new Error("Invalid game over flag");
+                }
+            }
+
+            const legacyGameOver = LEGACY_GAME_OVER_FLAG_KEYS
+                .map(key => data[key])
+                .find(value => value !== undefined);
+
             this.data = {
                 ...this.data,
                 ...data,
+                [GAME_OVER_FLAG_KEY]:
+                    data[GAME_OVER_FLAG_KEY] ??
+                    legacyGameOver ??
+                    false,
                 levelRecords: data.levelRecords ?? {},
                 settings: data.settings ?? {}
             };
+
+            migrateLegacyGameOver = LEGACY_GAME_OVER_FLAG_KEYS.some(
+                key => data[key] !== undefined
+            );
+            for (const key of LEGACY_GAME_OVER_FLAG_KEYS) {
+                delete this.data[key];
+            }
 
             if (
                 typeof this.data.levelRecords !== "object" ||
@@ -48,6 +84,14 @@ export class SaveManager {
 
             console.error("Failed to load save:", error);
 
+        }
+
+        if (migrateLegacyGameOver) {
+            try {
+                this.save();
+            } catch (error) {
+                console.error("Failed to migrate game-over save flag:", error);
+            }
         }
 
     }
@@ -119,6 +163,7 @@ export class SaveManager {
         this.data.unlockedLevels = [firstLevelId];
         this.data.completedLevels = [];
         this.data.levelRecords = {};
+        this.data[GAME_OVER_FLAG_KEY] = false;
 
         this.save();
     }

@@ -34,6 +34,20 @@ export function createSettingsShaderConfig(
             "u_toggleValues[0]": { type: "1fv" },
             "u_toggleSizes[0]": { type: "1fv" },
 
+            // Player skin selector
+            u_skinSelectorPosition: { type: "2fv" },
+            u_skinSelectorActive: { type: "1i" },
+            u_skinSelectorButtonOffset: { type: "1f" },
+            u_skinSelectorButtonRadius: { type: "1f" },
+            u_skinSelectorPreviewRadius: { type: "1f" },
+            u_skinSelectorUnlocked: { type: "1i" },
+            u_skinSelectorEquipped: { type: "1i" },
+            u_skinTransitionActive: { type: "1i" },
+            u_skinTransitionFromOffset: { type: "1f" },
+            u_skinTransitionToOffset: { type: "1f" },
+            u_skinTransitionFromLocked: { type: "1i" },
+            u_skinTransitionToLocked: { type: "1i" },
+
             // Selection and interaction
             u_selectedSetting: { type: "1i" },
             u_iconOpacity: { type: "1f" },
@@ -42,7 +56,8 @@ export function createSettingsShaderConfig(
 
         geometry: {
             buffer: vertexBuffer,
-            data: vertices
+            data: vertices,
+            static: true
         },
 
         draw: {

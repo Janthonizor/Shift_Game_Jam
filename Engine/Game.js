@@ -8,8 +8,12 @@ import { LevelManager } from "../Levels/LevelManager.js";
 import { Levels } from "../Levels/levels.js";
 import { AudioManager } from "../Audio/AudioManager.js";
 import { RippleManager } from "./RippleManager.js";
-import { SaveManager } from "../Save/SaveManager.js";
+import {
+    GAME_OVER_FLAG_KEY,
+    SaveManager
+} from "../Save/SaveManager.js";
 import { SettingsManager } from "./SettingsManager.js"; 
+import { PLAYER_SKINS } from "../Rendering/PlayerSkins.js";
 import { SettingsInputManager } from "./SettingsInputManager.js";
 import { BoundCollisionManager } from "../Levels/Bounds/BoundsCollisionManager.js";
 import { BoundTraversal } from "../Levels/Bounds/BoundsTraversal.js";
@@ -18,6 +22,7 @@ import { BoundTraversal } from "../Levels/Bounds/BoundsTraversal.js";
 export class Game {
 
     constructor(renderer) {
+        this.performanceLogsEnabled = true;
         this.new_level = false;
         this.input = {
             w: false,
@@ -56,27 +61,38 @@ export class Game {
         this.settingsLayout = {
             sliders: {
                 masterVolume: {
-                    position: [0, 0],
+                    position: [this.settingSpacing, 0],
                     length: this.sliderLength
                 },
                 musicVolume: {
-                    position: [700, 0],
+                    position: [2 * this.settingSpacing, 0],
                     length: this.sliderLength
                 },
                 sfxVolume: {
-                    position: [1400, 0],
+                    position: [3 * this.settingSpacing, 0],
                     length: this.sliderLength
                 },
                 gameZoom: {
-                    position: [2100, 0],
+                    position: [4 * this.settingSpacing, 0],
                     length: this.sliderLength
                 }
             },
 
             toggles: {
                 mobileControls: {
-                    position: [4 * this.settingSpacing, 0],
+                    position: [5 * this.settingSpacing, 0],
                     size: 220
+                }
+            },
+
+            selectors: {
+                playerSkin: {
+                    position: [0, 0],
+                    buttonOffset: 500,
+                    buttonRadius: 100,
+                    previewRadius: 220,
+                    previewClipInset: 9,
+                    previewPlayerRadius: 95
                 }
             }
         };
@@ -98,9 +114,30 @@ export class Game {
         this.settingsCameraMoving = false;
 
         this.settingsOrder = [
+            ...Object.keys(this.settingsLayout.selectors),
             ...Object.keys(this.settingsLayout.sliders),
             ...Object.keys(this.settingsLayout.toggles)
         ];
+        this.playerSkinPreviewIndex = PLAYER_SKINS.findIndex(
+            skin =>
+                skin.id === this.settings.get("playerSkin") &&
+                this.isPlayerSkinUnlocked(skin)
+        );
+        if (this.playerSkinPreviewIndex < 0) {
+            this.playerSkinPreviewIndex = PLAYER_SKINS.findIndex(
+                skin => skin.unlocked
+            );
+
+            if (this.playerSkinPreviewIndex < 0) {
+                throw new Error("No default player skin is available.");
+            }
+
+            this.settings.set(
+                "playerSkin",
+                PLAYER_SKINS[this.playerSkinPreviewIndex].id
+            );
+        }
+        this.playerSkinTransition = null;
 
         this.settingsInput = new SettingsInputManager(
             renderer.canvas,
@@ -158,6 +195,10 @@ export class Game {
             Tail: {
                 x: null,
                 y: null
+            },
+            tailPositions: {
+                x: [],
+                y: []
             },
 
             radius: 50,
@@ -228,12 +269,6 @@ export class Game {
         this.levelId = null;
 
         this.orbGrid = null;
-
-
-
-
-
-
 
         this.renderer.ditheringEnabled = true;
 
@@ -319,6 +354,85 @@ export class Game {
         this.settingsCameraMoving = true;
     }
 
+    getSettingsControl(setting) {
+        return this.settingsLayout.sliders[setting] ??
+            this.settingsLayout.toggles[setting] ??
+            this.settingsLayout.selectors[setting];
+    }
+
+    cyclePlayerSkin(direction) {
+        if (this.playerSkinTransition) return;
+
+        const skinCount = PLAYER_SKINS.length;
+        const fromIndex = this.playerSkinPreviewIndex;
+        const normalizedDirection = direction < 0 ? -1 : 1;
+        const toIndex =
+            (fromIndex + normalizedDirection + skinCount) % skinCount;
+
+        this.playerSkinPreviewIndex = toIndex;
+        this.playerSkinTransition = {
+            fromIndex,
+            toIndex,
+            direction: normalizedDirection,
+            elapsed: 0,
+            duration: 0.24
+        };
+    }
+
+    updatePlayerSkinTransition(dt) {
+        const transition = this.playerSkinTransition;
+        if (!transition) return;
+
+        transition.elapsed = Math.min(
+            transition.duration,
+            transition.elapsed + dt
+        );
+
+        if (transition.elapsed >= transition.duration) {
+            this.playerSkinTransition = null;
+        }
+    }
+
+    isPlayerSkinUnlocked(skin) {
+        return skin.unlocked ||
+            this.settings.get("unlockedPlayerSkins").includes(skin.id);
+    }
+
+    activatePlayerSkin() {
+        if (this.playerSkinTransition) return false;
+
+        const skin = PLAYER_SKINS[this.playerSkinPreviewIndex];
+
+        if (!skin || !this.isPlayerSkinUnlocked(skin)) {
+            return false;
+        }
+
+        return this.settings.set("playerSkin", skin.id);
+    }
+
+    unlockPlayerSkin(skinId) {
+        const skin = PLAYER_SKINS.find(candidate => candidate.id === skinId);
+
+        if (!skin) {
+            throw new Error(`Unknown player skin: ${skinId}`);
+        }
+
+        if (this.isPlayerSkinUnlocked(skin)) {
+            return false;
+        }
+
+        const unlockedSkins = this.settings.get("unlockedPlayerSkins");
+
+        if (!this.settings.set(
+            "unlockedPlayerSkins",
+            [...unlockedSkins, skin.id]
+        )) {
+            throw new Error(`Failed to unlock player skin: ${skinId}`);
+        }
+
+        return true;
+    }
+
     toggleSetting(setting) {
 
         const value = !this.settings.get(setting);
@@ -331,6 +445,8 @@ export class Game {
     }
 
     updateSettingsTransition(dt) {
+
+        this.updatePlayerSkinTransition(dt);
 
         const transition = this.settingsTransition;
 
@@ -363,9 +479,7 @@ export class Game {
                     this.selectedSettingIndex
                 ];
 
-                const control =
-                    this.settingsLayout.sliders[setting] ??
-                    this.settingsLayout.toggles[setting];
+                const control = this.getSettingsControl(setting);
 
                 const target = control.position;
 
@@ -445,6 +559,11 @@ export class Game {
 
                 if (nextLevelId !== null) {
                     this.startLevel(nextLevelId);
+                } else if (
+                    this.levelManager.currentLevelId ===
+                    this.levelManager.levels.length - 1
+                ) {
+                    this.changeState(GameState.GAME_OVERVIEW);
                 }
                 
 
@@ -611,7 +730,8 @@ export class Game {
             event.preventDefault();
             
             if (this.stateManager.current === GameState.MAIN_MENU ||
-                this.stateManager.current === GameState.SETTINGS
+                this.stateManager.current === GameState.SETTINGS ||
+                this.stateManager.current === GameState.GAME_OVERVIEW
             ){
                 
                 return;
@@ -647,12 +767,30 @@ export class Game {
 
     changeState(nextState) {
 
+        if (
+            this.saveManager.data[GAME_OVER_FLAG_KEY] &&
+            ![
+                GameState.GAME_OVERVIEW,
+                GameState.SETTINGS
+            ].includes(nextState)
+        ) {
+            nextState = GameState.GAME_OVERVIEW;
+        }
+
         this.clearGameplayInput();
         if (nextState === GameState.PAUSED && this.mobileControls) {
             nextState = GameState.PLAYING;
         }
 
         this.stateManager.change(nextState);
+
+        if (
+            nextState === GameState.GAME_OVERVIEW &&
+            !this.saveManager.data[GAME_OVER_FLAG_KEY]
+        ) {
+            this.saveManager.data[GAME_OVER_FLAG_KEY] = true;
+            this.saveManager.save();
+        }
 
         switch (nextState) {
 
@@ -826,6 +964,9 @@ export class Game {
         this.player.prevVx = this.player.vx;
         this.player.prevVy = this.player.vy;
 
+        this.player.tailPositions.x = Array(32).fill(this.player.x);
+        this.player.tailPositions.y = Array(32).fill(this.player.y);
+
         this.player.engaged = false;
         this.player.engagedOrb = null;
         this.player.rippleDistance = 0;
@@ -864,7 +1005,11 @@ export class Game {
         });
         await this.renderer.registerShaders();
         this.initializeAudio();
-        this.changeState(GameState.MAIN_MENU);
+        this.changeState(
+            this.saveManager.data[GAME_OVER_FLAG_KEY]
+                ? GameState.GAME_OVERVIEW
+                : GameState.MAIN_MENU
+        );
         this.running = true;
         this.lastFrameTime = null;
 
@@ -883,24 +1028,28 @@ export class Game {
             return;
         }
 
-        const frameStart = performance.now();
+        const measurePerformance =
+            this.performanceLogsEnabled &&
+            this.renderer.performanceManager.performanceLogsEnabled;
+        const frameStart = measurePerformance
+            ? performance.now()
+            : null;
 
         const elapsed = timestamp - this.lastFrameTime;
         this.lastFrameTime = timestamp;
 
         const dt = elapsed / 1000;
+        const frameState = this.stateManager.current;
 
-        const timings = {};
+        const timings = measurePerformance ? {} : null;
 
-        // Measure individual sections.
-        const measure = (name, callback) => {
-
-            const start = performance.now();
-
-            callback();
-
-            timings[name] = performance.now() - start;
-        };
+        const measure = measurePerformance
+            ? (name, callback) => {
+                const start = performance.now();
+                callback();
+                timings[name] = performance.now() - start;
+            }
+            : (_name, callback) => callback();
 
         measure("updateFPS", () => {
             this.updateFPS(dt);
@@ -938,35 +1087,22 @@ export class Game {
 
         }
 
+        let renderFrameTiming = null;
         measure("renderer.render", () => {
-            this.renderer.render(this);
+            renderFrameTiming = this.renderer.render(this, timestamp);
         });
 
         this.new_level = false;
 
         // Total JavaScript execution time.
-        timings.total = performance.now() - frameStart;
+        if (measurePerformance) {
+            timings.total = performance.now() - frameStart;
 
-        // Log sections exceeding the threshold.
-        const threshold = 8.0;
-
-        const slowSections = Object.entries(timings)
-            .filter(([name, time]) =>
-                time >= threshold
+            this.renderer.performanceManager.recordLoopTimings(
+                renderFrameTiming?.state ?? frameState,
+                timings,
+                renderFrameTiming?.frame
             );
-
-        if (timings.total >= threshold || timings["renderer.render"] >= threshold) {
-
-            console.warn(
-                `[SLOW FRAME] ${timings.total.toFixed(2)} ms`,
-                Object.fromEntries(
-                    Object.entries(timings).map(([name, time]) => [
-                        name,
-                        `${time.toFixed(3)} ms`
-                    ])
-                )
-            );
-
         }
 
         requestAnimationFrame(this.loop);
@@ -1090,9 +1226,7 @@ export class Game {
                 this.selectedSettingIndex
             ];
 
-            const control =
-                this.settingsLayout.sliders[setting] ??
-                this.settingsLayout.toggles[setting];
+            const control = this.getSettingsControl(setting);
 
             const position = control.position;
 
@@ -1184,6 +1318,18 @@ export class Game {
 
     }
 
+    updatePlayerTailHistory() {
+        const player = this.player;
+
+        for (let i = player.tailPositions.x.length - 1; i > 0; i--) {
+            player.tailPositions.x[i] = player.tailPositions.x[i - 1];
+            player.tailPositions.y[i] = player.tailPositions.y[i - 1];
+        }
+
+        player.tailPositions.x[0] = player.x;
+        player.tailPositions.y[0] = player.y;
+    }
+
     update(dt) {
         if (this.levelResults === null){   
             this.levelTimer += dt;
@@ -1208,6 +1354,8 @@ export class Game {
             this.level.orbs.every(orb => orb.interactionCount > 0),
             this.audio
         );
+
+        this.updatePlayerTailHistory();
 
 
 
@@ -1313,7 +1461,7 @@ export class Game {
             adjustedT * (adjustedT * 6.0 - 15.0) + 10.0
         );
 
-        const maxRotation = 10 * (Math.PI / 6);
+        const maxRotation = Math.PI;
 
         this.checkpointRotation = maxRotation * (1.0 - curve);
     }

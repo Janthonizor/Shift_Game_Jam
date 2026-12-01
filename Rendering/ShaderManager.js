@@ -8,9 +8,11 @@ import { Shader } from "./ShaderClass.js";
 
 export class ShaderManager {
 
-    constructor(gl) {
+    constructor(gl, performanceManager) {
 
         this.gl = gl;
+        this.performanceManager = performanceManager;
+        this.performanceLogsEnabled = true;
         this.shaders = new Map();
         this.frameBuffer = null;
         this.boundFramebuffer = null;
@@ -70,30 +72,36 @@ export class ShaderManager {
 
     activate(name, target = "framebuffer") {
 
-        const shader = this.get(name);
+        return this.measureCpu(
+            `shader.activate.${name}`,
+            () => {
+                const shader = this.get(name);
 
-        if (this.activeShader !== shader) {
+                if (this.activeShader !== shader) {
 
-            const gl = this.gl;
+                    const gl = this.gl;
 
-            if (this.activeShader) {
-                this.activeShader.active = false;
-            }
+                    if (this.activeShader) {
+                        this.activeShader.active = false;
+                    }
 
-            gl.useProgram(shader.program);
-            gl.bindVertexArray(shader.vao);
+                    gl.useProgram(shader.program);
+                    gl.bindVertexArray(shader.vao);
 
-            this.activeShader = shader;
-            shader.active = true;
-        }
+                    this.activeShader = shader;
+                    shader.active = true;
+                }
 
-        if (target === "canvas") {
-            this.useCanvas();
-        } else {
-            this.useFramebuffer();
-        }
+                if (target === "canvas") {
+                    this.useCanvas();
+                } else {
+                    this.useFramebuffer();
+                }
 
-        return shader;
+                return shader;
+            },
+            { target }
+        );
     }
 
     deactivate() {
@@ -119,7 +127,11 @@ export class ShaderManager {
             );
         }
 
-        shader.update(this.gl, uniforms);
+        return this.measureCpu(
+            `shader.uniforms.${name}`,
+            () => shader.update(this.gl, uniforms),
+            { uniformCount: Object.keys(uniforms).length }
+        );
     }
 
     uploadInstanceData(buffer, data, count, capacity, components, usage) {
@@ -133,20 +145,28 @@ export class ShaderManager {
 
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
-            gl.bufferData(
-                gl.ARRAY_BUFFER,
-                data.byteLength,
-                usage
-            );
+            this.measureCpu("gl.bufferData.instanceGrowth", () => {
+                gl.bufferData(
+                    gl.ARRAY_BUFFER,
+                    data.byteLength,
+                    usage
+                );
+            }, { capacity, byteLength: data.byteLength });
         }
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
-        gl.bufferSubData(
-            gl.ARRAY_BUFFER,
-            0,
-            data.subarray(0, count * components)
-        );
+        this.measureCpu("gl.bufferSubData.instances", () => {
+            gl.bufferSubData(
+                gl.ARRAY_BUFFER,
+                0,
+                data.subarray(0, count * components)
+            );
+        }, {
+            instanceCount: count,
+            byteLength: count * components * Float32Array.BYTES_PER_ELEMENT,
+            capacity
+        });
 
         return { data, capacity };
     }
@@ -164,6 +184,7 @@ export class ShaderManager {
         const geometry = shader.geometry;
 
         if (!geometry?.data) return;
+        if (geometry.static) return;
 
         if (!ArrayBuffer.isView(geometry.data)) {
             throw new Error(
@@ -175,11 +196,13 @@ export class ShaderManager {
 
         gl.bindBuffer(gl.ARRAY_BUFFER, geometry.buffer);
 
-        gl.bufferSubData(
-            gl.ARRAY_BUFFER,
-            0,
-            geometry.data
-        );
+        this.measureCpu(`gl.bufferSubData.geometry.${name}`, () => {
+            gl.bufferSubData(
+                gl.ARRAY_BUFFER,
+                0,
+                geometry.data
+            );
+        }, { byteLength: geometry.data.byteLength });
     }
 
     uploadBuffer(buffer, data, byteOffset = 0) {
@@ -188,11 +211,13 @@ export class ShaderManager {
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
-        gl.bufferSubData(
-            gl.ARRAY_BUFFER,
-            byteOffset,
-            data
-        );
+        this.measureCpu("gl.bufferSubData.resize", () => {
+            gl.bufferSubData(
+                gl.ARRAY_BUFFER,
+                byteOffset,
+                data
+            );
+        }, { byteLength: data.byteLength, byteOffset });
     }
 
     allocateBuffer(buffer, byteLength, usage) {
@@ -201,11 +226,13 @@ export class ShaderManager {
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
-        gl.bufferData(
-            gl.ARRAY_BUFFER,
-            byteLength,
-            usage
-        );
+        this.measureCpu("gl.bufferData.allocate", () => {
+            gl.bufferData(
+                gl.ARRAY_BUFFER,
+                byteLength,
+                usage
+            );
+        }, { byteLength, usage });
     }
 
     draw(instanceCount = 0) {
@@ -214,8 +241,37 @@ export class ShaderManager {
             throw new Error("No active shader to draw.");
         }
 
-        this.activeShader.draw.instanceCount = instanceCount;
-        this.activeShader.drawGeometry(this.gl);
+        const shader = this.activeShader;
+        shader.draw.instanceCount = instanceCount;
+        const details = {
+            mode: shader.draw.mode,
+            first: shader.draw.first,
+            vertexCount: shader.draw.count,
+            instanceCount
+        };
+
+        const draw = () => this.measureCpu(
+            `shader.drawCpu.${shader.name}`,
+            () => shader.drawGeometry(this.gl),
+            details
+        );
+
+        return this.performanceLogsEnabled &&
+            this.performanceManager.performanceLogsEnabled
+            ? this.performanceManager.measureGpu(
+                shader.name,
+                draw,
+                details
+            )
+            : draw();
+    }
+
+    measureCpu(name, callback, details = null) {
+
+        return this.performanceLogsEnabled &&
+            this.performanceManager.performanceLogsEnabled
+            ? this.performanceManager.measure(name, callback, details)
+            : callback();
     }
 
     dispose() {
@@ -368,7 +424,7 @@ export class ShaderManager {
         );
     }
 
-    bindFramebufferTexture() {
+    bindFramebufferTexture(texture = this.frameBufferTexture) {
 
         const gl = this.gl;
 
@@ -376,8 +432,16 @@ export class ShaderManager {
 
         gl.bindTexture(
             gl.TEXTURE_2D,
-            this.frameBufferTexture
+            texture
         );
+    }
+
+    unbindFramebufferTexture() {
+
+        const gl = this.gl;
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
     setBlending(enabled) {

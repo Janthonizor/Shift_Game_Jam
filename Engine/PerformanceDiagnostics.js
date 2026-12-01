@@ -3,7 +3,7 @@ export class PerformanceDiagnostics {
 
     constructor() {
 
-        this.enabled = true;
+        this.performanceLogsEnabled = false;
 
         this.lastTimestamp = null;
 
@@ -27,12 +27,12 @@ export class PerformanceDiagnostics {
     }
     
     set_enabled(enabled){
-        this.enabled = enabled;
+        this.performanceLogsEnabled = enabled;
     }
 
     beginFrame(timestamp) {
 
-        if (!this.enabled) return;
+        if (!this.performanceLogsEnabled) return;
 
         this.frameStart = performance.now();
 
@@ -61,7 +61,7 @@ export class PerformanceDiagnostics {
 
     endFrame() {
 
-        if (!this.enabled) return;
+        if (!this.performanceLogsEnabled) return;
 
         this.executionTime =
             performance.now() - this.frameStart;
@@ -77,14 +77,14 @@ export class PerformanceDiagnostics {
 
     begin(name) {
 
-        if (!this.enabled) return 0;
+        if (!this.performanceLogsEnabled) return 0;
 
         return performance.now();
     }
 
     end(name, start) {
 
-        if (!this.enabled) return;
+        if (!this.performanceLogsEnabled) return;
 
         const elapsed = performance.now() - start;
 
@@ -133,6 +133,8 @@ export class PerformanceDiagnostics {
     }
 
     report() {
+
+        if (!this.performanceLogsEnabled) return;
 
         const now = performance.now();
 

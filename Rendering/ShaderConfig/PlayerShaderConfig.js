@@ -31,6 +31,10 @@ export function createPlayerShaderConfig(
             u_playerRadius:     { type: "1f" },
             u_rippleDistance:   { type: "1f" },
 
+            u_previewClipEnabled: { type: "1i" },
+            u_previewClipCenter:  { type: "2fv" },
+            u_previewClipRadius:  { type: "1f" },
+
             u_hasTail:          { type: "1i" }
         },
 

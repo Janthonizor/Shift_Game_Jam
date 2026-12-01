@@ -4,12 +4,15 @@ import { createOrbShaderConfig } from "./ShaderConfig/OrbShaderConfig.js";
 import { createCheckpointShaderConfig } from "./ShaderConfig/CheckpointShaderConfig.js";
 import { createFilamentShaderConfig } from "./ShaderConfig/FilamentShaderConfig.js";
 import { createPlayerShaderConfig } from "./ShaderConfig/PlayerShaderConfig.js";
+import { createPlayer2ShaderConfig } from "./ShaderConfig/Player2ShaderConfig.js";
 import { createGameplayButtonsShaderConfig } from "./ShaderConfig/ButtonsShaderConfig.js";
 import { createMainMenuShaderConfig } from "./ShaderConfig/MainMenuShaderConfig.js";
 import { createLevelCompletedShaderConfig } from "./ShaderConfig/LevelCompletedShaderConfig.js";
 import { createSettingsShaderConfig } from "./ShaderConfig/SettingsShaderConfig.js";
 import { createResultsPreviewShaderConfig } from "./ShaderConfig/ResultsPreviewShaderConfig.js";
 import { createDitheringShaderConfig } from "./ShaderConfig/DitherShaderConfig.js";
+import { loadTexture } from "./Texture.js";
+import { PLAYER_SKINS } from "./PlayerSkins.js";
 
 
 import {
@@ -22,7 +25,7 @@ import{
     ShaderManager
 } from "./ShaderManager.js"
 
-
+import { RenderPerformanceManager } from "./RenderPerformanceManager.js";
 
 export class Renderer {
 
@@ -65,8 +68,14 @@ export class Renderer {
         ]);
 
         
-        this.shaderManager = new ShaderManager(gl, canvas);
+        this.performanceLogsEnabled = true;
+        this.performanceManager = new RenderPerformanceManager(gl);
+        this.shaderManager = new ShaderManager(
+            gl,
+            this.performanceManager
+        );
         this.shaderManager.createFramebuffer(canvas);
+        this.gameOverviewTexture = null;
 
 
 
@@ -74,14 +83,33 @@ export class Renderer {
         this.updateDitheringQuad();
 
 
-        // fullscreen vertex buffer
+        this.fullscreenBuffer = gl.createBuffer();
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.fullscreenBuffer);
+
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            this.fullscreenVertices,
+            gl.STATIC_DRAW
+        );
+
+        this.ditherVertexBuffer = gl.createBuffer();
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.ditherVertexBuffer);
+
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            this.ditherVertices,
+            gl.STATIC_DRAW
+        );
+
         this.vertexBuffer = gl.createBuffer();
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
 
         gl.bufferData(
             gl.ARRAY_BUFFER,
-            this.fullscreenVertices,
+            this.fullscreenVertices.byteLength,
             gl.DYNAMIC_DRAW
         );
 
@@ -125,13 +153,9 @@ export class Renderer {
         this.ditheringUniforms = {
             u_texture: 0,
             u_ditheringEnabled: 1,
-            u_ditherScale: 1.0,
-
-            u_resolution: new Float32Array(2),
-
-            "u_bayerMatrix[0]": new Float32Array(
-                this.ditherObject.bayerMatrix
-            ),
+            u_fitTexture: 0,
+            u_viewRadius: 0,
+            u_colorScale: 1,
 
             "u_backgroundPalette[0]": new Float32Array(
                 this.ditherObject.backgroundPalette
@@ -143,9 +167,7 @@ export class Renderer {
                 this.ditherObject.foregroundPalette
                     .flat()
                     .map(value => value / 255)
-            ),
-
-            u_cutoffStrength: this.ditherObject.cutoffStrength
+            )
         };
 
 
@@ -153,7 +175,13 @@ export class Renderer {
         this.frameCameraPosition = new Float32Array(2);
         this.frameCenterPosition = new Float32Array(2);
         this.framePlayerPosition = new Float32Array(2);
+        this.player2PointPositions = new Float32Array(64);
+        this.framePlayer2ScreenPosition = new Float32Array(2);
+        this.framePlayer2Size = new Float32Array(2);
         this.frameActiveOrbPosition = new Float32Array(2);
+        this.frameSkinPreviewClipCenter = new Float32Array(2);
+        this.skinPreviewClipEnabled = 0;
+        this.skinPreviewClipRadius = 0;
 
         //player uniforms
 
@@ -164,7 +192,17 @@ export class Renderer {
             right: 0,
             bottom: 0
         };
-        this.playerPadding = 80;
+        this.skinPreviewPlayer = {
+            x: 0,
+            y: 0,
+            radius: 0,
+            Tail: { x: 0, y: 0 },
+            rippleDistance: 0,
+            tailPositions: {
+                x: new Array(32).fill(0),
+                y: new Array(32).fill(0)
+            }
+        };
 
         
 
@@ -314,7 +352,7 @@ export class Renderer {
             createDitheringShaderConfig(
                 new URL("./Shaders/dithering.vert", import.meta.url),
                 new URL("./Shaders/dithering.frag", import.meta.url),
-                this.vertexBuffer,
+                this.ditherVertexBuffer,
                 this.ditherVertices
             )
         );
@@ -324,7 +362,7 @@ export class Renderer {
             createBackgroundShaderConfig(
                 vertex,
                 new URL("./Shaders/background.frag", import.meta.url),
-                this.vertexBuffer,
+                this.fullscreenBuffer,
                 this.fullscreenVertices
             )
         );
@@ -368,11 +406,21 @@ export class Renderer {
         );
 
         await this.shaderManager.register(
+            "player2",
+            createPlayer2ShaderConfig(
+                vertex,
+                new URL("./Shaders/player2.frag", import.meta.url),
+                this.vertexBuffer,
+                this.playerVertices
+            )
+        );
+
+        await this.shaderManager.register(
             "gameplayButtons",
             createGameplayButtonsShaderConfig(
                 vertex,
                 new URL("./Shaders/gameplayButtons.frag", import.meta.url),
-                this.vertexBuffer,
+                this.fullscreenBuffer,
                 this.fullscreenVertices
             )
         );
@@ -382,7 +430,7 @@ export class Renderer {
             createMainMenuShaderConfig(
                 vertex,
                 new URL("./Shaders/mainMenu.frag", import.meta.url),
-                this.vertexBuffer,
+                this.fullscreenBuffer,
                 this.fullscreenVertices
             )
         );
@@ -392,7 +440,7 @@ export class Renderer {
             createLevelCompletedShaderConfig(
                 vertex,
                 new URL("./Shaders/levelCompleted.frag", import.meta.url),
-                this.vertexBuffer,
+                this.fullscreenBuffer,
                 this.fullscreenVertices
             )
         );
@@ -402,7 +450,7 @@ export class Renderer {
             createSettingsShaderConfig(
                 vertex,
                 new URL("./Shaders/settings.frag", import.meta.url),
-                this.vertexBuffer,
+                this.fullscreenBuffer,
                 this.fullscreenVertices
             )
         );
@@ -412,9 +460,14 @@ export class Renderer {
             createResultsPreviewShaderConfig(
                 vertex,
                 new URL("./Shaders/resultsPreview.frag", import.meta.url),
-                this.vertexBuffer,
+                this.fullscreenBuffer,
                 this.fullscreenVertices
             )
+        );
+
+        this.gameOverviewTexture = await loadTexture(
+            this.gl,
+            new URL("../Assets/game_overview.png", import.meta.url)
         );
     }
 
@@ -489,22 +542,24 @@ export class Renderer {
         const count = Math.min(bounds.length, this.maxBounds);
         const u = this.boundVariables;
 
-        for (let i = 0; i < count; i++) {
-            const geometry = bounds[i].geometry;
+        this.measurePerformance("data.levelBounds", () => {
+            for (let i = 0; i < count; i++) {
+                const geometry = bounds[i].geometry;
 
-            u.boundPositions[i * 2] = geometry.x;
-            u.boundPositions[i * 2 + 1] = geometry.y;
+                u.boundPositions[i * 2] = geometry.x;
+                u.boundPositions[i * 2 + 1] = geometry.y;
 
-            u.boundSizes[i * 2] = geometry.width;
-            u.boundSizes[i * 2 + 1] = geometry.height;
+                u.boundSizes[i * 2] = geometry.width;
+                u.boundSizes[i * 2 + 1] = geometry.height;
 
-            u.boundRadii[i] = geometry.radius;
-            u.boundAngles[i] = geometry.angle;
-            u.boundExternal[i] = bounds[i].external ? 1 : 0;
-            u.boundBehavior[i] = bounds[i].behavior;
-        }
+                u.boundRadii[i] = geometry.radius;
+                u.boundAngles[i] = geometry.angle;
+                u.boundExternal[i] = bounds[i].external ? 1 : 0;
+                u.boundBehavior[i] = bounds[i].behavior;
+            }
 
-        this.boundCount = count;
+            this.boundCount = count;
+        });
 
         this.shaderManager.activate("background", "framebuffer");
 
@@ -555,31 +610,42 @@ export class Renderer {
         );
     }
 
-    renderDithering() {
+    renderDithering(
+        texture = null,
+        target = "canvas",
+        ditheringEnabled = this.ditheringEnabled,
+        viewRadius = 0,
+        colorScale = 1
+    ) {
 
         const sm = this.shaderManager;
         const uniforms = this.ditheringUniforms;
 
-        sm.activate("dithering", "canvas");
+        sm.activate("dithering", target);
 
         sm.setBlending(false);
-        sm.clear();
-        sm.bindFramebufferTexture();
+        if (target === "canvas") {
+            sm.clear();
+        }
+        sm.bindFramebufferTexture(texture ?? sm.frameBufferTexture);
 
-        uniforms.u_ditheringEnabled =
-            this.ditheringEnabled ? 1 : 0;
-
-        uniforms.u_resolution[0] = this.fullscreenResolution[0];
-        uniforms.u_resolution[1] = this.fullscreenResolution[1];
+        uniforms.u_ditheringEnabled = ditheringEnabled ? 1 : 0;
+        uniforms.u_fitTexture = viewRadius > 0 ? 1 : 0;
+        uniforms.u_resolution = this.fullscreenResolution;
+        uniforms.u_viewRadius = viewRadius;
+        uniforms.u_colorScale = colorScale;
 
         sm.upload("dithering", uniforms);
         sm.uploadGeometry("dithering");
         sm.draw();
+        sm.unbindFramebufferTexture();
     }
 
     renderBackground(camera, ripples) {
 
-        this.prepareRippleData(ripples);
+        this.measurePerformance("data.ripples", () => {
+            this.prepareRippleData(ripples);
+        });
 
         const rippleData = this.rippleVariables;
         const sm = this.shaderManager;
@@ -611,7 +677,7 @@ export class Renderer {
         sm.draw();
     }
 
-    renderPlayer(player, camera) {
+    renderPlayer(player, camera, skin) {
 
         this.tailPoints = calculateTangentPoints(player);
 
@@ -619,20 +685,30 @@ export class Renderer {
             player.x,
             player.y
         );
+        const tailScreenPosition = camera.worldToScreen(
+            player.Tail.x,
+            player.Tail.y
+        );
 
         const padding =
-            player.radius * camera.zoom + this.playerPadding;
+            player.radius * camera.zoom + skin.bounds.padding;
 
         const bounds = {
-            left: Math.max(0, screenPosition.x - padding),
+            left: Math.max(
+                0,
+                Math.min(screenPosition.x, tailScreenPosition.x) - padding
+            ),
             right: Math.min(
                 this.canvas.width,
-                screenPosition.x + padding
+                Math.max(screenPosition.x, tailScreenPosition.x) + padding
             ),
-            top: Math.max(0, screenPosition.y - padding),
+            top: Math.max(
+                0,
+                Math.min(screenPosition.y, tailScreenPosition.y) - padding
+            ),
             bottom: Math.min(
                 this.canvas.height,
-                screenPosition.y + padding
+                Math.max(screenPosition.y, tailScreenPosition.y) + padding
             )
         };
 
@@ -679,12 +755,238 @@ export class Renderer {
             u_playerRadius: player.radius,
             u_rippleDistance: player.rippleDistance,
 
+            u_previewClipEnabled: this.skinPreviewClipEnabled,
+            u_previewClipCenter: this.frameSkinPreviewClipCenter,
+            u_previewClipRadius: this.skinPreviewClipRadius,
+
             u_hasTail: this.tailPoints.hasTail ? 1 : 0
 
         });
 
         sm.uploadGeometry("player");
         sm.draw();
+    }
+
+    renderPlayer2(player, camera, skin) {
+        const tailPositions = player.tailPositions;
+        const pointCount = tailPositions.x.length;
+
+        if (
+            pointCount !== skin.bounds.pointCount ||
+            tailPositions.y.length !== pointCount
+        ) {
+            throw new Error(
+                `Skin '${skin.id}' requires ${skin.bounds.pointCount} paired tail-history positions.`
+            );
+        }
+
+        const bounds = this.playerBounds;
+        bounds.left = Infinity;
+        bounds.right = -Infinity;
+        bounds.top = Infinity;
+        bounds.bottom = -Infinity;
+
+        for (let i = 0; i < pointCount; i++) {
+            const x = tailPositions.x[i];
+            const y = tailPositions.y[i];
+            const radius = player.radius * (1 - i / (pointCount - 1));
+            const screenPosition = camera.worldToScreen(x, y);
+            const padding = radius * camera.zoom + skin.bounds.padding;
+
+            this.player2PointPositions[i * 2] = x;
+            this.player2PointPositions[i * 2 + 1] = y;
+
+            bounds.left = Math.min(bounds.left, screenPosition.x - padding);
+            bounds.right = Math.max(bounds.right, screenPosition.x + padding);
+            bounds.top = Math.min(bounds.top, screenPosition.y - padding);
+            bounds.bottom = Math.max(bounds.bottom, screenPosition.y + padding);
+        }
+
+        bounds.left = Math.max(0, bounds.left);
+        bounds.right = Math.min(this.canvas.width, bounds.right);
+        bounds.top = Math.max(0, bounds.top);
+        bounds.bottom = Math.min(this.canvas.height, bounds.bottom);
+
+        if (
+            bounds.right <= bounds.left ||
+            bounds.bottom <= bounds.top
+        ) {
+            return;
+        }
+
+        this.framePlayer2ScreenPosition[0] = bounds.left;
+        this.framePlayer2ScreenPosition[1] = bounds.top;
+        this.framePlayer2Size[0] = bounds.right - bounds.left;
+        this.framePlayer2Size[1] = bounds.bottom - bounds.top;
+
+        this.createQuadVertices(bounds, this.playerVertices);
+
+        const sm = this.shaderManager;
+        sm.activate("player2", "framebuffer");
+        sm.upload("player2", {
+            u_resolution: this.fullscreenResolution,
+            u_screenPosition: this.framePlayer2ScreenPosition,
+            u_size: this.framePlayer2Size,
+            u_cameraPosition: this.frameCameraPosition,
+            u_zoom: camera.zoom,
+            u_compression: camera.compression,
+            u_viewRadius: camera.viewRadius,
+            u_pointCount: pointCount,
+            "u_pointPositions[0]": this.player2PointPositions,
+            u_playerRadius: player.radius,
+            u_smoothness: player.radius * 0.08,
+            u_previewClipEnabled: this.skinPreviewClipEnabled,
+            u_previewClipCenter: this.frameSkinPreviewClipCenter,
+            u_previewClipRadius: this.skinPreviewClipRadius
+        });
+
+        sm.uploadGeometry("player2");
+        sm.draw();
+    }
+
+    renderPlayerSkin(player, camera, skin, previewClip = null) {
+
+        this.skinPreviewClipEnabled = previewClip ? 1 : 0;
+        this.frameSkinPreviewClipCenter[0] =
+            previewClip ? previewClip.center.x : 0;
+        this.frameSkinPreviewClipCenter[1] =
+            previewClip ? previewClip.center.y : 0;
+        this.skinPreviewClipRadius = previewClip
+            ? previewClip.radius
+            : 0;
+
+        const drawSkin = () => {
+            if (skin.shader === "player") {
+                const renderPlayer = skin.shape === "circle"
+                    ? {
+                        ...player,
+                        Tail: {
+                            x: player.x,
+                            y: player.y
+                        }
+                    }
+                    : player;
+
+                this.renderPlayer(renderPlayer, camera, skin);
+            } else if (skin.shader === "player2") {
+                this.renderPlayer2(player, camera, skin);
+            } else {
+                throw new Error(`Unsupported player skin shader: ${skin.shader}`);
+            }
+        };
+
+        if (skin.blendMode === "replace") {
+            this.shaderManager.setBlending(false);
+            try {
+                drawSkin();
+            } finally {
+                this.shaderManager.setBlending(true);
+            }
+        } else if (skin.blendMode === "alpha") {
+            this.shaderManager.setBlending(true);
+            drawSkin();
+        } else {
+            throw new Error(`Unsupported blend mode for player skin '${skin.id}'.`);
+        }
+    }
+
+    getPlayerSkinTransitionOffsets(game) {
+
+        const transition = game.playerSkinTransition;
+        if (!transition) return null;
+
+        const normalizedProgress = Math.min(
+            1,
+            transition.elapsed / transition.duration
+        );
+        const progress =
+            normalizedProgress * normalizedProgress *
+            (3.0 - 2.0 * normalizedProgress);
+        const slideDistance =
+            game.settingsLayout.selectors.playerSkin.previewRadius * 2.0;
+
+        return {
+            fromOffset: -transition.direction * slideDistance * progress,
+            toOffset:
+                transition.direction * slideDistance * (1.0 - progress)
+        };
+    }
+
+    renderPlayerSkinPreviewAt(game, skinIndex, yOffset, previewClip) {
+
+        const skin = PLAYER_SKINS[skinIndex];
+        if (!skin || !game.isPlayerSkinUnlocked(skin)) return;
+
+        const selector = game.settingsLayout.selectors.playerSkin;
+        const preview = this.skinPreviewPlayer;
+        const x = selector.position[0];
+        const y = selector.position[1] + yOffset;
+
+        preview.x = x;
+        preview.y = y;
+        preview.radius = selector.previewPlayerRadius;
+        preview.Tail.x = skin.shape === "circle"
+            ? x
+            : x - preview.radius * 2.1;
+        preview.Tail.y = y;
+
+        if (skin.bounds.type === "tail-history") {
+            for (let i = 0; i < skin.bounds.pointCount; i++) {
+                const progress = i / (skin.bounds.pointCount - 1);
+                preview.tailPositions.x[i] =
+                    x - progress * preview.radius * 2.1;
+                preview.tailPositions.y[i] =
+                    y + Math.sin(progress * Math.PI) * preview.radius * 0.45;
+            }
+        }
+
+        this.renderPlayerSkin(preview, game.camera, skin, previewClip);
+    }
+
+    renderPlayerSkinPreview(game) {
+
+        const selector = game.settingsLayout.selectors.playerSkin;
+        const center = game.camera.worldToScreen(
+            selector.position[0],
+            selector.position[1]
+        );
+        const projection = game.camera.getProjectionScale(
+            selector.position[0],
+            selector.position[1]
+        );
+        const previewClip = {
+            center,
+            radius: Math.max(
+                0,
+                selector.previewRadius * projection.radial -
+                    selector.previewClipInset
+            )
+        };
+        const transitionOffsets = this.getPlayerSkinTransitionOffsets(game);
+
+        if (transitionOffsets) {
+            const transition = game.playerSkinTransition;
+
+            this.renderPlayerSkinPreviewAt(
+                game,
+                transition.fromIndex,
+                transitionOffsets.fromOffset,
+                previewClip
+            );
+            this.renderPlayerSkinPreviewAt(
+                game,
+                transition.toIndex,
+                transitionOffsets.toOffset,
+                previewClip
+            );
+        } else {
+            this.renderPlayerSkinPreviewAt(
+                game,
+                game.playerSkinPreviewIndex,
+                0,
+                previewClip
+            );
+        }
     }
 
     renderOrbs(orbs, camera) {
@@ -839,7 +1141,9 @@ export class Renderer {
 
     renderCheckpoint(position, radius, player, camera, checkpointRotation, checkpointUnlocked, render_time) {
 
-        this.prepareCheckpointData(position, radius, camera, player);
+        this.measurePerformance("data.checkpoint", () => {
+            this.prepareCheckpointData(position, radius, camera, player);
+        });
 
         const uniforms = this.checkpointUniforms;
         const sm = this.shaderManager;
@@ -936,7 +1240,11 @@ export class Renderer {
 
     renderFilament(render_time, player, orb, camera) {
 
-        if (!this.prepareFilamentData(player, orb, camera)) {
+        const shouldRender = this.measurePerformance(
+            "data.filament",
+            () => this.prepareFilamentData(player, orb, camera)
+        );
+        if (!shouldRender) {
             return;
         }
 
@@ -998,7 +1306,9 @@ export class Renderer {
 
     renderGameplayButtons(gameplayButtons) {
 
-        this.prepareGameplayButtonsData(gameplayButtons);
+        this.measurePerformance("data.gameplayButtons", () => {
+            this.prepareGameplayButtonsData(gameplayButtons);
+        });
 
         const sm = this.shaderManager;
         const buttonInteractions = this.buttonInteractions;
@@ -1047,7 +1357,9 @@ export class Renderer {
 
     renderMainMenu(game) {
 
-        this.prepareMainMenuData(game);
+        this.measurePerformance("data.mainMenu", () => {
+            this.prepareMainMenuData(game);
+        });
 
         const sm = this.shaderManager;
         const camera = game.camera;
@@ -1107,10 +1419,15 @@ export class Renderer {
 
     renderSettings(game) {
 
-        const gl = this.gl;
-
         const sliders = game.settingsLayout.sliders;
         const toggles = game.settingsLayout.toggles;
+        const skinSelector = game.settingsLayout.selectors.playerSkin;
+        const skinSelectorActive =
+            game.settingsOrder[game.selectedSettingIndex] === "playerSkin";
+        const previewSkin = PLAYER_SKINS[game.playerSkinPreviewIndex];
+        const skinTransition = game.playerSkinTransition;
+        const skinTransitionOffsets =
+            this.getPlayerSkinTransitionOffsets(game);
 
         let i = 0;
 
@@ -1181,13 +1498,41 @@ export class Renderer {
 
             "u_togglePositions[0]": this.togglePositions,
             "u_toggleValues[0]": this.toggleValues,
-            "u_toggleSizes[0]": this.toggleSizes
+            "u_toggleSizes[0]": this.toggleSizes,
+
+            u_skinSelectorPosition: skinSelector.position,
+            u_skinSelectorActive: skinSelectorActive ? 1 : 0,
+            u_skinSelectorButtonOffset: skinSelector.buttonOffset,
+            u_skinSelectorButtonRadius: skinSelector.buttonRadius,
+            u_skinSelectorPreviewRadius: skinSelector.previewRadius,
+            u_skinSelectorUnlocked:
+                game.isPlayerSkinUnlocked(previewSkin) ? 1 : 0,
+            u_skinSelectorEquipped:
+                !skinTransition &&
+                previewSkin.id === game.settings.get("playerSkin") ? 1 : 0,
+            u_skinTransitionActive: skinTransition ? 1 : 0,
+            u_skinTransitionFromOffset:
+                skinTransitionOffsets ? skinTransitionOffsets.fromOffset : 0,
+            u_skinTransitionToOffset:
+                skinTransitionOffsets ? skinTransitionOffsets.toOffset : 0,
+            u_skinTransitionFromLocked: skinTransition &&
+                !game.isPlayerSkinUnlocked(
+                    PLAYER_SKINS[skinTransition.fromIndex]
+                ) ? 1 : 0,
+            u_skinTransitionToLocked: skinTransition &&
+                !game.isPlayerSkinUnlocked(
+                    PLAYER_SKINS[skinTransition.toIndex]
+                ) ? 1 : 0
 
         });
 
         sm.uploadGeometry("settings");
 
         sm.draw();
+
+        if (skinSelectorActive) {
+            this.renderPlayerSkinPreview(game);
+        }
 
         this.renderGameplayButtons(game.gameplayButtons);
     }
@@ -1233,7 +1578,9 @@ export class Renderer {
 
     renderResultsPreview(game) {
 
-        this.prepareResultsPreviewData(game);
+        this.measurePerformance("data.resultsPreview", () => {
+            this.prepareResultsPreviewData(game);
+        });
 
         const uniforms = this.resultsPreviewUniforms;
         const sm = this.shaderManager;
@@ -1258,37 +1605,71 @@ export class Renderer {
     }
 
     renderGameplay(game, render_time) {
-        const ripples = game.rippleManager.getActiveRipples();
-    
-
-        this.renderBackground(game.camera, ripples);
-
-        this.renderOrbs(game.level.orbs, game.camera);
-
-
-        const checkpointUnlocked =
-            game.level.orbs.every(orb => orb.interactionCount > 0);
-
-
-        this.renderCheckpoint(
-            game.level.checkpoint_position,
-            game.level.checkpoint_radius,
-            game.player,
-            game.camera,
-            game.checkpointRotation,
-            checkpointUnlocked,
-            render_time
+        const ripples = this.measurePerformance(
+            "gameplay.collectRipples",
+            () => game.rippleManager.getActiveRipples()
         );
 
-        this.renderPlayer(game.player, game.camera);
+        this.measurePerformance("gameplay.background", () => {
+            this.renderBackground(game.camera, ripples);
+        });
 
-        if (game.player.engaged && game.player.engagedOrb) {
-            this.renderFilament(
-                render_time,
+        this.measurePerformance("gameplay.orbs", () => {
+            this.renderOrbs(game.level.orbs, game.camera);
+        });
+
+
+        const checkpointUnlocked = this.measurePerformance(
+            "gameplay.checkpointStatus",
+            () => game.level.orbs.every(orb => orb.interactionCount > 0)
+        );
+
+
+        this.measurePerformance("gameplay.checkpoint", () => {
+            this.renderCheckpoint(
+                game.level.checkpoint_position,
+                game.level.checkpoint_radius,
                 game.player,
-                game.player.engagedOrb,
-                game.camera
+                game.camera,
+                game.checkpointRotation,
+                checkpointUnlocked,
+                render_time
             );
+        });
+
+        const skin = PLAYER_SKINS.find(
+            candidate => candidate.id === game.settings.get("playerSkin")
+        );
+
+        if (!skin || !game.isPlayerSkinUnlocked(skin)) {
+            throw new Error("The equipped player skin is missing or locked.");
+        }
+
+        const drawPlayer = () => {
+            this.measurePerformance(`gameplay.player.${skin.id}`, () => {
+                this.renderPlayerSkin(game.player, game.camera, skin);
+            });
+        };
+
+        const drawFilament = () => {
+            if (game.player.engaged && game.player.engagedOrb) {
+                this.measurePerformance("gameplay.filament", () => {
+                    this.renderFilament(
+                        render_time,
+                        game.player,
+                        game.player.engagedOrb,
+                        game.camera
+                    );
+                });
+            }
+        };
+
+        if (skin.renderOnTop) {
+            drawFilament();
+            drawPlayer();
+        } else {
+            drawPlayer();
+            drawFilament();
         }
 
 
@@ -1299,12 +1680,18 @@ export class Renderer {
             this.uploadLevelBoundsData(game.level.bounds);
         }
 
-        this.renderGameplay(game, render_time);
+        this.measurePerformance("playing.gameplay", () => {
+            this.renderGameplay(game, render_time);
+        });
 
-        this.renderResultsPreview(game);
+        this.measurePerformance("playing.resultsPreview", () => {
+            this.renderResultsPreview(game);
+        });
 
 
-        this.renderGameplayButtons(game.gameplayButtons);
+        this.measurePerformance("playing.buttons", () => {
+            this.renderGameplayButtons(game.gameplayButtons);
+        });
 
     }
 
@@ -1313,54 +1700,133 @@ export class Renderer {
 
     }
 
-    render(game) {
+    renderCredits(game) {
+        if (!this.gameOverviewTexture) {
+            throw new Error("Game overview texture has not been loaded.");
+        }
 
+        const gl = this.gl;
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        this.renderDithering(
+            this.gameOverviewTexture,
+            "framebuffer",
+            false,
+            game.camera.viewRadius,
+            0.5
+        );
+
+        this.renderGameplayButtons(game.gameplayButtons);
+    }
+
+    measurePerformance(name, callback, details = null) {
         if (
-            this.shaderManager.resizeFramebuffer(this.canvas)
+            !this.performanceLogsEnabled ||
+            !this.performanceManager.performanceLogsEnabled
         ) {
-            this.updateFullscreenQuad();
-            this.updateDitheringQuad();
-            game.gameplayButtons.updateLayout();
+            return callback();
         }
 
-        this.prepareCameraData(game.camera);
-        this.preparePlayerData(game.player);
+        return this.performanceManager.measure(name, callback, details);
+    }
 
+    render(game, frameTimestamp) {
 
-        this.shaderManager.beginScene();
+        const performanceManager = this.performanceManager;
+        const measurePerformance =
+            this.performanceLogsEnabled &&
+            performanceManager.performanceLogsEnabled;
 
-        const render_time = performance.now() * 0.001;
-
-        switch (game.stateManager.current) {
-
-            case "PLAYING":
-                this.renderPlaying(game, render_time);
-                break;
-
-            case "MAIN_MENU":
-                this.renderMainMenu(game);
-                break;
-
-            case "LOADING":
-                
-                break;
-
-            case "PAUSED":
-                this.renderPaused(game, render_time);
-                break;
-
-            case "LEVEL_COMPLETED":
-                this.renderLevelCompleted(game, render_time);
-                break;
-
-            case "SETTINGS":
-                this.renderSettings(game, render_time);
-                break;
+        if (measurePerformance) {
+            performanceManager.beginFrame(
+                game.stateManager.current,
+                frameTimestamp
+            );
         }
 
+        let frameTiming = null;
 
-        this.renderDithering();
+        try {
+            this.measurePerformance("frame.resize", () => {
+                if (
+                    this.shaderManager.resizeFramebuffer(this.canvas)
+                ) {
+                    this.updateFullscreenQuad();
+                    this.updateDitheringQuad();
+                    this.shaderManager.uploadBuffer(
+                        this.fullscreenBuffer,
+                        this.fullscreenVertices
+                    );
+                    this.shaderManager.uploadBuffer(
+                        this.ditherVertexBuffer,
+                        this.ditherVertices
+                    );
+                    game.gameplayButtons.updateLayout();
+                }
+            });
 
+            this.measurePerformance("frame.prepareData", () => {
+                this.measurePerformance("data.camera", () => {
+                    this.prepareCameraData(game.camera);
+                });
+                this.measurePerformance("data.player", () => {
+                    this.preparePlayerData(game.player);
+                });
+            });
+
+            this.measurePerformance("frame.beginScene", () => {
+                this.shaderManager.beginScene();
+            });
+
+            const render_time = performance.now() * 0.001;
+
+            this.measurePerformance(
+                `state.${game.stateManager.current}`,
+                () => {
+                    switch (game.stateManager.current) {
+
+                        case "PLAYING":
+                            this.renderPlaying(game, render_time);
+                            break;
+
+                        case "MAIN_MENU":
+                            this.renderMainMenu(game);
+                            break;
+
+                        case "LOADING":
+                            break;
+
+                        case "PAUSED":
+                            this.renderPaused(game, render_time);
+                            break;
+
+                        case "LEVEL_COMPLETED":
+                            this.renderLevelCompleted(game, render_time);
+                            break;
+
+                        case "SETTINGS":
+                            this.renderSettings(game, render_time);
+                            break;
+
+                        case "GAME_OVERVIEW":
+                            this.renderCredits(game);
+                            break;
+                    }
+                }
+            );
+
+            this.measurePerformance("frame.dithering", () => {
+                this.renderDithering();
+            });
+
+        } finally {
+            if (measurePerformance) {
+                frameTiming = performanceManager.endFrame();
+            }
+        }
+
+        return frameTiming;
     }
 
 }

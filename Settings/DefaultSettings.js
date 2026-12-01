@@ -10,6 +10,8 @@ export const DefaultSettings = {
     },
 
     gameplay: {
-        gameZoom: 0.3
+        gameZoom: 0.3,
+        playerSkin: "classic",
+        unlockedPlayerSkins: []
     }
 };

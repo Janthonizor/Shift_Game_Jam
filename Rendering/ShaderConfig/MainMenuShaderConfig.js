@@ -30,7 +30,8 @@ export function createMainMenuShaderConfig(
 
         geometry: {
             buffer: vertexBuffer,
-            data: vertices
+            data: vertices,
+            static: true
         },
 
         draw: {

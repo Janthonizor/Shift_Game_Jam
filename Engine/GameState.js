@@ -10,7 +10,8 @@ export const GameState = Object.freeze({
 
     SETTINGS: "SETTINGS",
 
-    LEVEL_COMPLETED: "LEVEL_COMPLETED"
+    LEVEL_COMPLETED: "LEVEL_COMPLETED",
+    GAME_OVERVIEW: "GAME_OVERVIEW"
 
 });
 
@@ -58,6 +59,7 @@ export class GameStateManager {
             GameState.PAUSED,
             GameState.SETTINGS,
             GameState.LEVEL_COMPLETED,
+            GameState.GAME_OVERVIEW,
             GameState.LOADING
         ].includes(this.current);
     }

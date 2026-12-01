@@ -25,7 +25,8 @@ export function createLevelCompletedShaderConfig(
 
         geometry: {
             buffer: vertexBuffer,
-            data: vertices
+            data: vertices,
+            static: true
         },
 
         draw: {

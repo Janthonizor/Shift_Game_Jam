@@ -127,17 +127,18 @@ void main() {
     // THREE RESULT STARS
     // --------------------------------------------
 
-    float starY = u_viewRadius - 65.0;
+    float starScale = u_viewRadius / 400.0;
+    float starY = u_viewRadius - 18.0 - 47.0 * starScale;
 
     for (int i = 0; i < 3; i++) {
-        float starX = float(i - 1) * 42.0;
+        float starX = float(i - 1) * 42.0 * starScale;
 
         vec2 starPosition = vec2(starX, starY);
 
         float d = starShape(
             p - starPosition,
-            14.0,
-            6.0
+            14.0 * starScale,
+            6.0 * starScale
         );
 
         int state = 0;
@@ -147,7 +148,7 @@ void main() {
         if (i == 2) state = u_speedStarState;
 
         // Soft edge width.
-        float edgeWidth = 2.5;
+        float edgeWidth = 2.5 * starScale;
         float aa = max(fwidth(d), 0.75);
 
         // Thick outline with soft inner and outer edges.

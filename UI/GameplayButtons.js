@@ -65,6 +65,7 @@ export class GameplayButtons {
             next: 7,
             Ouroboros: 8,
             shift:9,
+            star: 10,
         };
 
 

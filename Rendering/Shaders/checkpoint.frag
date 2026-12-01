@@ -48,7 +48,6 @@ float softCircle(float distance, float radius) {
     );
 }
 
-
 // ============================================================
 // MAIN
 // ============================================================
@@ -93,34 +92,38 @@ void main() {
 
 
     // ========================================================
-    // OUTER CHECKPOINT RING
+    // RADIAL GRADIENT
     // ========================================================
 
-    float ring_thickness = 12.0;
-
-    float ring_outer = softCircle(
-        distance,
-        u_checkpointRadius + ring_thickness * 0.5
+    float gradient_radius = u_checkpointRadius;
+    float gradient_fade = 1.0 - smoothstep(
+        0.0,
+        gradient_radius,
+        distance
     );
-
-    float ring_inner = softCircle(
-        distance,
-        u_checkpointRadius - ring_thickness * 0.5
-    );
-
-    float outline = ring_outer - ring_inner;
+    float radial_gradient = 1.0 * pow(gradient_fade, 1.5);
 
 
     // ========================================================
     // CENTER CIRCLE
     // ========================================================
 
-    float center_radius = u_checkpointRadius * 0.1;
-
-    float center_circle = softCircle(
-        distance,
-        center_radius
+    float orbit_radius = u_checkpointRadius;
+    float dot_radius = u_checkpointRadius * 0.05;
+    float outline_radius = orbit_radius - dot_radius * 1.4;
+    float outline_half_width = dot_radius * 0.25;
+    float outline_edge = max(fwidth(distance), 0.1);
+    float inner_outline = 0.5 * (
+        1.0 - smoothstep(
+            outline_half_width - outline_edge,
+            outline_half_width + outline_edge,
+            abs(distance - outline_radius)
+        )
     );
+
+    float center_radius = u_checkpointRadius * 0.2;
+
+    float center_circle = 1.0 * softCircle(distance, center_radius);
 
 
     // ========================================================
@@ -129,15 +132,15 @@ void main() {
 
     float rotation = u_rotation;
 
-    float orbit_radius = u_checkpointRadius * 0.3;
-    float dot_radius = u_checkpointRadius * 0.03;
-
     float dots = 0.0;
+    int dot_count = 6;
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < dot_count; i++) {
 
         float angle =
-            float(i) * 6.28318530718 / 6.0 + rotation;
+            float(i) * 6.28318530718 / float(dot_count) +
+            rotation +
+            1.57079632679;
 
         vec2 dot_position = vec2(
             cos(angle),
@@ -146,9 +149,11 @@ void main() {
 
         float dot_distance = length(p - dot_position);
 
-        float dot = softCircle(
-            dot_distance,
-            dot_radius
+        float dot_edge = max(fwidth(dot_distance) * 2.0, 0.1);
+        float dot = 1.0 - smoothstep(
+            dot_radius - dot_edge,
+            dot_radius + dot_edge,
+            dot_distance
         );
 
         dots = max(dots, dot);
@@ -162,12 +167,12 @@ void main() {
     float inner_alpha = 0.0;
 
     if (u_checkpointUnlocked) {
-        inner_alpha = max(center_circle, dots);
+        inner_alpha = max(max(center_circle, inner_outline), dots);
     }
 
     float shape_alpha = max(
-        outline,
-        inner_alpha
+        max(radial_gradient, inner_alpha),
+        inner_outline
     );
 
     vec3 color = mix(
@@ -175,6 +180,9 @@ void main() {
         light_color,
         shape_alpha
     );
+
+    float dot_highlight = u_checkpointUnlocked ? dots : 0.0;
+    color = mix(color, vec3(0.4), dot_highlight );
 
     outColor = vec4(color, shape_alpha);
 }

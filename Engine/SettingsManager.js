@@ -29,7 +29,18 @@ export class SettingsManager {
 
             if (!(setting in section)) continue;
 
-            if (typeof section[setting] === "number") {
+            if (Array.isArray(section[setting])) {
+
+                if (
+                    !Array.isArray(value) ||
+                    !value.every(item => typeof item === "string")
+                ) {
+                    return false;
+                }
+
+                section[setting] = [...new Set(value)];
+
+            } else if (typeof section[setting] === "number") {
 
                 if (typeof value !== "number") return false;
 
@@ -38,6 +49,12 @@ export class SettingsManager {
             } else if (typeof section[setting] === "boolean") {
 
                 if (typeof value !== "boolean") return false;
+
+                section[setting] = value;
+
+            } else if (typeof section[setting] === "string") {
+
+                if (typeof value !== "string") return false;
 
                 section[setting] = value;
 
@@ -81,6 +98,22 @@ export class SettingsManager {
 
                     const savedValue = parsed[section][setting];
                     const defaultValue = this.settings[section][setting];
+
+                    if (Array.isArray(defaultValue)) {
+
+                        if (
+                            !Array.isArray(savedValue) ||
+                            !savedValue.every(item => typeof item === "string")
+                        ) {
+                            continue;
+                        }
+
+                        this.settings[section][setting] = [
+                            ...new Set(savedValue)
+                        ];
+
+                        continue;
+                    }
 
                     if (typeof savedValue !== typeof defaultValue) continue;
 

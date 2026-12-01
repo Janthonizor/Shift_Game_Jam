@@ -16,19 +16,19 @@ export function createDitheringShaderConfig(
         uniforms: {
             u_texture: { type: "1i" },
             u_ditheringEnabled: { type: "1i" },
+            u_fitTexture: { type: "1i" },
+            u_resolution: { type: "2fv" },
+            u_viewRadius: { type: "1f" },
+            u_colorScale: { type: "1f" },
 
-            "u_bayerMatrix[0]": { type: "1fv" },
             "u_backgroundPalette[0]": { type: "3fv" },
             "u_foregroundPalette[0]": { type: "3fv" },
-
-            u_cutoffStrength: { type: "1f" },
-            u_ditherScale: { type: "1f" },
-            u_resolution: { type: "2fv" }
         },
 
         geometry: {
             buffer: vertexBuffer,
-            data: vertices
+            data: vertices,
+            static: true
         },
 
         draw: {

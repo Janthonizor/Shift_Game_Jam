@@ -28,6 +28,18 @@ export class SettingsInputManager {
 
             const mouse = this.getMousePosition(event);
 
+            const skinDirection = this.getPlayerSkinButtonAt(mouse);
+
+            if (skinDirection !== 0) {
+                this.game.cyclePlayerSkin(skinDirection);
+                return;
+            }
+
+            if (this.isPlayerSkinCircleAt(mouse)) {
+                this.game.activatePlayerSkin();
+                return;
+            }
+
             // Check toggles first.
             const toggle = this.getToggleAt(mouse);
 
@@ -157,6 +169,62 @@ export class SettingsInputManager {
         }
 
         return null;
+    }
+
+    getPlayerSkinButtonAt(mouse) {
+
+        if (
+            this.game.settingsCameraMoving ||
+            this.game.settingsOrder[this.game.selectedSettingIndex] !==
+                "playerSkin"
+        ) {
+            return 0;
+        }
+
+        const camera = this.game.camera;
+        const selector = this.game.settingsLayout.selectors.playerSkin;
+
+        for (const direction of [-1, 1]) {
+            const worldX = selector.position[0];
+            const worldY = selector.position[1] +
+                direction * selector.buttonOffset;
+            const projection = camera.getProjectionScale(worldX, worldY);
+            const center = camera.worldToScreen(worldX, worldY);
+            const radius = selector.buttonRadius * projection.radial;
+
+            if (
+                Math.hypot(mouse.x - center.x, mouse.y - center.y) <= radius
+            ) {
+                return direction;
+            }
+        }
+
+        return 0;
+    }
+
+    isPlayerSkinCircleAt(mouse) {
+
+        if (
+            this.game.settingsCameraMoving ||
+            this.game.settingsOrder[this.game.selectedSettingIndex] !==
+                "playerSkin"
+        ) {
+            return false;
+        }
+
+        const camera = this.game.camera;
+        const selector = this.game.settingsLayout.selectors.playerSkin;
+        const center = camera.worldToScreen(
+            selector.position[0],
+            selector.position[1]
+        );
+        const projection = camera.getProjectionScale(
+            selector.position[0],
+            selector.position[1]
+        );
+        const radius = selector.previewRadius * projection.radial + 8;
+
+        return Math.hypot(mouse.x - center.x, mouse.y - center.y) <= radius;
     }
 
     getSliderAt(mouse) {

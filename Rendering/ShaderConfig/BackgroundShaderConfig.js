@@ -38,7 +38,8 @@ export function createBackgroundShaderConfig(vertex, fragment, vertexBuffer, ver
 
         geometry: {
             buffer: vertexBuffer,
-            data: vertices
+            data: vertices,
+            static: true
         },
 
         draw: {

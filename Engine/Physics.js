@@ -100,6 +100,10 @@ export class Physics {
         }
 
         const forceDistance = Math.max(distance, orb.radius);
+        const springCaptureDistance = Math.max(
+            this.orb_capture_distance,
+            orb.radius
+        );
 
         const dirX = dx / distance;
         const dirY = dy / distance;
@@ -110,7 +114,7 @@ export class Physics {
         // Radial spring acceleration
         const radialAcceleration =
             this.springStiffness *
-                (forceDistance - this.orb_capture_distance) -
+                (forceDistance - springCaptureDistance) -
             this.springDamping * radialVelocity;
 
         // Tangential acceleration

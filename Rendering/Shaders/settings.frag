@@ -27,6 +27,19 @@ uniform vec2 u_togglePositions[8];
 uniform float u_toggleValues[8];
 uniform float u_toggleSizes[8];
 
+uniform vec2 u_skinSelectorPosition;
+uniform int u_skinSelectorActive;
+uniform float u_skinSelectorButtonOffset;
+uniform float u_skinSelectorButtonRadius;
+uniform float u_skinSelectorPreviewRadius;
+uniform int u_skinSelectorUnlocked;
+uniform int u_skinSelectorEquipped;
+uniform int u_skinTransitionActive;
+uniform float u_skinTransitionFromOffset;
+uniform float u_skinTransitionToOffset;
+uniform int u_skinTransitionFromLocked;
+uniform int u_skinTransitionToLocked;
+
 out vec4 fragColor;
 
 
@@ -75,6 +88,46 @@ float sdEllipse(vec2 p, vec2 radius) {
     float k1 = length(p / (radius * radius));
 
     return k0 * (k0 - 1.0) / max(k1, 0.0001);
+}
+
+float sdLock(vec2 p) {
+    float outer = sdCircle(
+        p - vec2(0.0, -0.3),
+        0.35
+    );
+
+    float inner = sdCircle(
+        p - vec2(0.0, -0.3),
+        0.2
+    );
+
+    float ring = max(outer, -inner);
+    float shackle = max(ring, 0.4 + p.y);
+
+    float leftSide = sdSegment(
+        p,
+        vec2(-0.28, -0.4),
+        vec2(-0.28, 0.4),
+        0.08
+    );
+
+    float rightSide = sdSegment(
+        p,
+        vec2(0.28, -0.4),
+        vec2(0.28, 0.4),
+        0.08
+    );
+
+    float body = sdRoundedBox(
+        p - vec2(0.0, 0.25),
+        vec2(0.5, 0.35),
+        0.08
+    );
+
+    float sides = smin(leftSide, rightSide, 0.04);
+    float upper = smin(shackle, sides, 0.04);
+
+    return smin(body, upper, 0.04);
 }
 
 
@@ -283,6 +336,35 @@ float softEdge(float distance, float softness) {
         softness,
         distance
     );
+}
+
+float drawLockedSkinPreview(
+    vec2 screenPosition,
+    vec2 skinCenter,
+    float circleRadius,
+    vec2 windowCenter,
+    float windowRadius
+) {
+    float circle = softEdge(
+        length(screenPosition - skinCenter) - circleRadius,
+        EDGE_SOFTNESS
+    );
+
+    vec2 iconPosition = (screenPosition - skinCenter) /
+        max(circleRadius * 0.75, 0.001);
+    float iconDistance = sdLock(iconPosition);
+    float lock = 1.0 - smoothstep(
+        0.0,
+        8.0 / 112.5,
+        iconDistance
+    );
+
+    float window = softEdge(
+        length(screenPosition - windowCenter) - windowRadius,
+        1.0
+    );
+
+    return circle * (1.0 - lock) * window;
 }
 
 
@@ -502,7 +584,7 @@ void main() {
         // SELECTED SLIDER HANDLE
         // ------------------------------------------------
 
-        if (i == u_selectedSetting) {
+        if (i + 1 == u_selectedSetting) {
 
             float value = clamp(u_sliderValues[i], 0.0, 1.0);
 
@@ -609,7 +691,7 @@ void main() {
         // SELECTED TOGGLE FILL
         // ------------------------------------------------
 
-        if (u_selectedSetting == u_sliderCount + i) {
+        if (u_selectedSetting == u_sliderCount + i + 1) {
 
             float travel = halfSize.x - knobRadius - outlineRadius;
 
@@ -664,14 +746,192 @@ void main() {
         
     }
 
-
     // ====================================================
-    // SELECTED SETTING ICON
+    // PLAYER SKIN SELECTOR
     // ====================================================
 
-    if (u_sliderCount + u_toggleCount > 0) {
+    float previewScale = getRadialScale(u_skinSelectorPosition);
+    vec2 previewCenter = projectWorld(u_skinSelectorPosition);
+    float previewRadius = u_skinSelectorPreviewRadius * previewScale;
+    float previewDistance =
+        length(screenPosition - previewCenter) - previewRadius;
 
-        // Fixed screen-space position.
+    if (u_skinSelectorActive == 1) {
+        float windowRadius = max(
+            previewRadius - OUTLINE_THICKNESS - EDGE_SOFTNESS,
+            0.0
+        );
+
+        if (u_skinTransitionActive == 1) {
+            if (u_skinTransitionFromLocked == 1) {
+                vec2 fromWorldPosition = u_skinSelectorPosition
+                    + vec2(0.0, u_skinTransitionFromOffset);
+                vec2 fromCenter = projectWorld(fromWorldPosition);
+                float fromScale = getRadialScale(fromWorldPosition);
+                float fromMask = drawLockedSkinPreview(
+                    screenPosition,
+                    fromCenter,
+                    u_skinSelectorPreviewRadius * fromScale * 0.5,
+                    previewCenter,
+                    windowRadius
+                );
+
+                color = mix(color, vec3(0.4), fromMask);
+            }
+
+            if (u_skinTransitionToLocked == 1) {
+                vec2 toWorldPosition = u_skinSelectorPosition
+                    + vec2(0.0, u_skinTransitionToOffset);
+                vec2 toCenter = projectWorld(toWorldPosition);
+                float toScale = getRadialScale(toWorldPosition);
+                float toMask = drawLockedSkinPreview(
+                    screenPosition,
+                    toCenter,
+                    u_skinSelectorPreviewRadius * toScale * 0.5,
+                    previewCenter,
+                    windowRadius
+                );
+
+                color = mix(color, vec3(0.4), toMask);
+            }
+        } else if (u_skinSelectorUnlocked == 0) {
+            float placeholderMask = drawLockedSkinPreview(
+                screenPosition,
+                previewCenter,
+                previewRadius * 0.5,
+                previewCenter,
+                windowRadius
+            );
+
+            color = mix(color, vec3(0.4), placeholderMask);
+        }
+    }
+
+    float previewOutline = 1.0 - smoothstep(
+        OUTLINE_THICKNESS,
+        OUTLINE_THICKNESS + EDGE_SOFTNESS,
+        abs(previewDistance)
+    );
+
+    float borderIntensity = mix(
+        0.1,
+        0.4,
+        clamp(
+            0.5 - previewDistance / (2.0 * OUTLINE_THICKNESS),
+            0.0,
+            1.0
+        )
+    );
+
+    color = mix(color, vec3(borderIntensity), previewOutline);
+
+    if (
+        u_skinSelectorActive == 1 &&
+        u_skinSelectorEquipped == 1 &&
+        previewRadius > OUTLINE_THICKNESS * 5.0
+    ) {
+        float selectedRingRadius =
+            previewRadius - OUTLINE_THICKNESS * 4.0;
+        float selectedRingDistance = abs(
+            length(screenPosition - previewCenter) - selectedRingRadius
+        );
+        float selectedRing = 1.0 - smoothstep(
+            1.0,
+            2.5,
+            selectedRingDistance
+        );
+
+        color = mix(color, vec3(0.5), selectedRing);
+    }
+
+    if (u_skinSelectorActive == 1) {
+        for (int direction = -1; direction <= 1; direction += 2) {
+
+            vec2 buttonWorldPosition = u_skinSelectorPosition
+                + vec2(0.0, float(direction) * u_skinSelectorButtonOffset);
+
+            float buttonScale = getRadialScale(buttonWorldPosition);
+            vec2 buttonCenter = projectWorld(buttonWorldPosition);
+            float buttonRadius = u_skinSelectorButtonRadius * buttonScale;
+            float buttonDistance =
+                length(screenPosition - buttonCenter) - buttonRadius;
+
+            float buttonFill = softEdge(
+                buttonDistance,
+                EDGE_SOFTNESS
+            );
+
+            float buttonOutline = 1.0 - smoothstep(
+                OUTLINE_THICKNESS,
+                OUTLINE_THICKNESS + EDGE_SOFTNESS,
+                abs(buttonDistance)
+            );
+
+            float buttonBorderIntensity = mix(
+                0.2,
+                0.4,
+                clamp(
+                    0.5 - buttonDistance / (2.0 * OUTLINE_THICKNESS),
+                    0.0,
+                    1.0
+                )
+            );
+
+            color = mix(color, vec3(0.2), buttonFill);
+            color = mix(
+                color,
+                vec3(buttonBorderIntensity),
+                buttonOutline
+            );
+
+            vec2 arrowPosition =
+                (screenPosition - buttonCenter) / buttonRadius;
+
+            float arrowDistance;
+
+            if (direction < 0) {
+                arrowDistance = min(
+                    sdSegment(
+                        arrowPosition,
+                        vec2(-0.2, 0.1),
+                        vec2(0.0, -0.1),
+                        0.055
+                    ),
+                    sdSegment(
+                        arrowPosition,
+                        vec2(0.0, -0.1),
+                        vec2(0.2, 0.1),
+                        0.055
+                    )
+                );
+            } else {
+                arrowDistance = min(
+                    sdSegment(
+                        arrowPosition,
+                        vec2(-0.2, -0.1),
+                        vec2(0.0, 0.1),
+                        0.055
+                    ),
+                    sdSegment(
+                        arrowPosition,
+                        vec2(0.0, 0.1),
+                        vec2(0.2, -0.1),
+                        0.055
+                    )
+                );
+            }
+
+            float arrow = softEdge(arrowDistance, 0.035);
+            color = mix(color, vec3(0.9), arrow);
+        }
+    }
+
+    // Keep the existing setting icon for every page except the skin selector.
+    if (
+        u_sliderCount + u_toggleCount > 0 &&
+        u_skinSelectorActive == 0
+    ) {
+
         float iconRadius = u_viewRadius * 0.14;
 
         vec2 iconCenter = screenCenter + vec2(
@@ -679,22 +939,18 @@ void main() {
             -u_viewRadius * 0.50
         );
 
-        // Normalize icon coordinates.
         vec2 iconPosition =
             (screenPosition - iconCenter) / iconRadius;
 
-        // Circle background.
         float circleDistance = length(iconPosition) - 1.0;
-
         float circle = softEdge(
             circleDistance,
             20.0 / iconRadius
         );
 
-        // Selected setting icon.
         float iconDistance = drawSettingIcon(
             iconPosition,
-            u_selectedSetting
+            u_selectedSetting - 1
         );
 
         float icon = 1.0 - smoothstep(
@@ -703,18 +959,16 @@ void main() {
             iconDistance
         );
 
-        float opacity = u_iconOpacity;
-
         color = mix(
             color,
             vec3(0.35),
-            circle * opacity
+            circle * u_iconOpacity
         );
 
         color = mix(
             color,
             vec3(0.5),
-            icon * opacity
+            icon * u_iconOpacity
         );
     }
 

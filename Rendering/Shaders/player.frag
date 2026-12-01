@@ -20,6 +20,9 @@ uniform float u_viewRadius;
 uniform float u_playerRadius;
 uniform float u_rippleDistance;
 
+uniform int u_previewClipEnabled;
+uniform vec2 u_previewClipCenter;
+uniform float u_previewClipRadius;
 
 uniform bool u_hasTail;
 
@@ -101,6 +104,13 @@ void main() {
         gl_FragCoord.x,
         u_resolution.y - gl_FragCoord.y
     );
+
+    if (
+        u_previewClipEnabled == 1 &&
+        length(screenPosition - u_previewClipCenter) > u_previewClipRadius
+    ) {
+        discard;
+    }
 
     vec2 worldPosition = screenToWorld(screenPosition);
 

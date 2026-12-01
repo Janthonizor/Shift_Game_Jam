@@ -381,6 +381,69 @@ float drawShiftIcon(vec2 uv) {
     return max(shaft, head);
 }
 
+float sdStar5(vec2 p, float radius, float innerRadius) {
+
+    const float PI = 3.14159265359;
+
+    p.y = -p.y;
+
+    float minDistance = 1e20;
+    bool inside = false;
+    float previousAngle = PI / 2.0 + 9.0 * PI / 5.0;
+    vec2 previous = innerRadius * vec2(
+        cos(previousAngle),
+        sin(previousAngle)
+    );
+
+    for (int i = 0; i < 10; i++) {
+        float angle = PI / 2.0 + float(i) * PI / 5.0;
+        float vertexRadius = i % 2 == 0
+            ? radius
+            : innerRadius;
+        vec2 current = vertexRadius * vec2(
+            cos(angle),
+            sin(angle)
+        );
+
+        vec2 segment = current - previous;
+        float projection = clamp(
+            dot(p - previous, segment) / dot(segment, segment),
+            0.0,
+            1.0
+        );
+        minDistance = min(
+            minDistance,
+            length(p - (previous + projection * segment))
+        );
+
+        if ((current.y > p.y) != (previous.y > p.y)) {
+            float intersectionX =
+                (previous.x - current.x) *
+                (p.y - current.y) /
+                (previous.y - current.y) +
+                current.x;
+
+            if (p.x < intersectionX) {
+                inside = !inside;
+            }
+        }
+
+        previous = current;
+    }
+
+    return inside ? -minDistance : minDistance;
+}
+
+float drawStarIcon(vec2 uv) {
+    float distance = sdStar5(uv, 0.30, 0.135);
+
+    return 1.0 - smoothstep(
+        0.0,
+        0.12,
+        max(distance, 0.0)
+    );
+}
+
 // icon decoding
 
 float drawIcon(vec2 uv, int iconType) {
@@ -417,6 +480,9 @@ float drawIcon(vec2 uv, int iconType) {
     } 
     if (iconType == 9) {
         return drawShiftIcon(uv);
+    }
+    if (iconType == 10) {
+        return drawStarIcon(uv);
     }
 
     return 0.0;
@@ -586,13 +652,19 @@ void main() {
     );
 
     // actually draw each icon using the coordinates centered on the icon circle
-    float icon = drawIcon(iconUV, iconType);
+    float icon = 0.0;
+    if (
+        iconType > 0 &&
+        circleDistance <= u_iconCircleRadius * iconScale * 0.65
+    ) {
+        icon = drawIcon(iconUV, iconType);
+    }
 
-    finalColor = mix(
-        finalColor,
-        vec3(0.85),
-        icon
-    );
+    vec3 iconColor = iconType == 10
+        ? vec3(0.5)
+        : vec3(0.85);
+
+    finalColor = mix(finalColor, iconColor, icon);
 
     //darken the outer button edge when clicked
     float pressedBorderValue = 0.0;

@@ -106,6 +106,33 @@ export const ButtonLayouts = {
 
     },
 
+    [GameState.GAME_OVERVIEW]: {
+
+        topLeft: {
+            icon: "star",
+            action: null,
+            enabled: false
+        },
+
+        topRight: {
+            icon: "settings",
+            action: "toggleSettings"
+        },
+
+        bottomLeft: {
+            icon: "star",
+            action: null,
+            enabled: false
+        },
+
+        bottomRight: {
+            icon: "star",
+            action: null,
+            enabled: false
+        }
+
+    },
+
     [GameState.SETTINGS]: {
 
         topLeft: {

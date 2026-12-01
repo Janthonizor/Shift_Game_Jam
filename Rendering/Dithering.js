@@ -36,16 +36,6 @@ ditheringSettings.cutoffs = Array.from(
 
 
 export const ditheringSettings = {
-    enabled: true,
-    matrixSize: 4,
-
-    bayerMatrix: [
-         0,  8,  2, 10,
-        12,  4, 14,  6,
-         3, 11,  1,  9,
-        15,  7, 13,  5
-    ],
-
     backgroundPalette: [
         [8, 13, 32],
         [20, 35, 68],

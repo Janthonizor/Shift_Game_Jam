@@ -5,46 +5,53 @@ precision highp float;
 in vec2 v_texCoord;
 
 uniform sampler2D u_texture;
-uniform vec2 u_resolution;
 
 uniform bool u_ditheringEnabled;
-uniform float u_bayerMatrix[64];
+uniform bool u_fitTexture;
+uniform vec2 u_resolution;
+uniform float u_viewRadius;
+uniform float u_colorScale;
 
 uniform vec3 u_backgroundPalette[8];
 uniform vec3 u_foregroundPalette[8];
 
-uniform float u_cutoffStrength;
-uniform float u_ditherScale;
-
 out vec4 outColor;
+
+int bayer2(int x, int y) {
+    return 2 * x + 3 * y - 4 * x * y;
+}
 
 void main()
 {
-    // ========================================================
-    // FRAMEBUFFER PIXEL QUANTIZATION
-    // ========================================================
+    vec2 sampleCoord = vec2(v_texCoord.x, 1.0 - v_texCoord.y);
 
-    float scale = max(u_ditherScale, 1.0);
+    if (u_fitTexture) {
+        vec2 screenPosition = vec2(
+            gl_FragCoord.x,
+            u_resolution.y - gl_FragCoord.y
+        );
+        vec2 centeredPosition = screenPosition - u_resolution * 0.5;
+        float imageAspect = float(textureSize(u_texture, 0).x) /
+            float(textureSize(u_texture, 0).y);
 
-    // Identify the lower-left corner of the current pixel block.
-    vec2 pixelBlock = floor(
-        gl_FragCoord.xy / scale
-    );
+        vec2 imageUV = vec2(
+            centeredPosition.x / (2.0 * u_viewRadius * imageAspect),
+            centeredPosition.y / (2.0 * u_viewRadius)
+        ) + 0.5;
 
-    // Sample from the center of that block.
-    vec2 samplePosition =
-        (pixelBlock + 0.5) * scale;
+        if (
+            imageUV.x < 0.0 || imageUV.x > 1.0 ||
+            imageUV.y < 0.0 || imageUV.y > 1.0
+        ) {
+            outColor = vec4(0.0);
+            return;
+        }
 
-    vec2 sampleUV = samplePosition / u_resolution;
+        sampleCoord = vec2(imageUV.x, 1.0 - imageUV.y);
+    }
 
-    // Clamp edge samples to the framebuffer.
-    sampleUV = clamp(
-        sampleUV,
-        vec2(0.5) / u_resolution,
-        vec2(1.0) - vec2(0.5) / u_resolution
-    );
-
-    vec4 color = texture(u_texture, sampleUV);
+    vec4 color = texture(u_texture, sampleCoord);
+    color.rgb *= u_colorScale;
 
     if (!u_ditheringEnabled) {
         outColor = color;
@@ -55,16 +62,13 @@ void main()
     // BAYER MATRIX
     // ========================================================
 
-    ivec2 pixel = ivec2(pixelBlock);
-
-    int x = pixel.x % 4;
-    int y = pixel.y % 4;
-
-    int index = y * 4 + x;
-
-    float threshold = (
-        u_bayerMatrix[index] + 0.5
-    ) / 16.0;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    int x = pixel.x & 3;
+    int y = pixel.y & 3;
+    int bayerValue =
+        4 * bayer2(x & 1, y & 1) +
+        bayer2((x >> 1) & 1, (y >> 1) & 1);
+    float threshold = (float(bayerValue) + 0.5) / 16.0;
 
     // ========================================================
     // LUMINANCE

@@ -24,7 +24,8 @@ export function createResultsPreviewShaderConfig(
 
         geometry: {
             buffer: vertexBuffer,
-            data: vertices
+            data: vertices,
+            static: true
         },
 
         draw: {
