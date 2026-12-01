@@ -664,11 +664,13 @@ export class Game {
     
     setupInput() {
 
+        const ditheringKeyToggleEnabled = false;
+
         window.addEventListener("keydown", (event) => {
 
             const key = event.key.toLowerCase();
 
-            if (key === "g") {
+            if (key === "g" && ditheringKeyToggleEnabled) {
 
                 if (!this.keys.gPressed) {
                     this.renderer.ditheringEnabled =
